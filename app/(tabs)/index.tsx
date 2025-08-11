@@ -1,75 +1,202 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import { StyleSheet, Text, View, Image, ScrollView, Pressable } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Link } from 'expo-router';
+import { useEvents } from '../../contexts/EventContext';
+import { Event } from '../../types/event';
+import { FontAwesome5 } from '@expo/vector-icons';
 
-import { HelloWave } from '@/components/HelloWave';
-import ParallaxScrollView from '@/components/ParallaxScrollView';
-import { ThemedText } from '@/components/ThemedText';
-import { ThemedView } from '@/components/ThemedView';
+interface EventCardProps {
+  event: Event;
+  size?: 'small' | 'large';
+}
 
-export default function HomeScreen() {
+const EventCard = ({ event, size = 'small' }: EventCardProps) => (
+  <Pressable style={[styles.card, size === 'large' && styles.cardLarge]}>
+    <Image
+      source={{ uri: event.coverImage }}
+      style={[styles.cardImage, size === 'large' && styles.cardImageLarge]}
+      resizeMode="cover"
+    />
+    <View style={styles.cardContent}>
+      <Text style={styles.cardTitle} numberOfLines={1}>{event.title}</Text>
+      <View style={styles.cardDetails}>
+        <View style={styles.cardDetailItem}>
+          <FontAwesome5 name="calendar" size={12} color="#71717a" />
+          <Text style={styles.cardDetailText}>{event.date}</Text>
+        </View>
+        <View style={styles.cardDetailItem}>
+          <FontAwesome5 name="map-marker-alt" size={12} color="#71717a" />
+          <Text style={styles.cardDetailText} numberOfLines={1}>{event.location}</Text>
+        </View>
+      </View>
+    </View>
+  </Pressable>
+);
+
+export default function Home() {
+  const { events } = useEvents();
+  const userName = "Ethan"; // TODO: Replace with actual user data
+
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+        <View style={styles.header}>
+          <Text style={styles.appTitle}>Planzaa</Text>
+          <Text style={styles.greeting}>Hello, {userName}</Text>
+        </View>
+
+        <View style={styles.content}>
+          {events.length === 0 ? (
+            <View style={styles.emptyState}>
+              <FontAwesome5 name="calendar-plus" size={48} color="#71717a" />
+              <Text style={styles.emptyStateTitle}>No Events Yet</Text>
+              <Text style={styles.emptyStateText}>Create your first event to get started!</Text>
+              <Link href="/(tabs)/create" asChild>
+                <Pressable style={styles.createButton}>
+                  <Text style={styles.createButtonText}>Create Event</Text>
+                </Pressable>
+              </Link>
+            </View>
+          ) : (
+            <>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>Upcoming Events</Text>
+                <Link href="/(tabs)/create" asChild>
+                  <Pressable style={styles.addButton}>
+                    <FontAwesome5 name="plus" size={16} color="#ffffff" />
+                  </Pressable>
+                </Link>
+              </View>
+              <View style={styles.row}>
+                {events.slice(0, 2).map(event => (
+                  <EventCard key={event.id} event={event} size="small" />
+                ))}
+              </View>
+              {events.length > 2 && (
+                <EventCard event={events[2]} size="large" />
+              )}
+            </>
+          )}
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
+  container: {
+    flex: 1,
+    backgroundColor: '#18181b',
+  },
+  scrollView: {
+    flex: 1,
+  },
+  header: {
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: 24,
+  },
+  appTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#ffffff',
+    marginBottom: 8,
+  },
+  greeting: {
+    fontSize: 24,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  content: {
+    padding: 20,
+    gap: 20,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#ffffff',
+  },
+  addButton: {
+    backgroundColor: '#3b82f6',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  row: {
+    flexDirection: 'row',
+    gap: 20,
+  },
+  card: {
+    flex: 1,
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#27272a',
+  },
+  cardLarge: {
+    aspectRatio: 3/2,
+  },
+  cardImage: {
+    width: '100%',
+    aspectRatio: 1,
+  },
+  cardImageLarge: {
+    aspectRatio: 3/2,
+  },
+  cardContent: {
+    padding: 12,
+  },
+  cardTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#ffffff',
+    marginBottom: 8,
+  },
+  cardDetails: {
+    gap: 8,
+  },
+  cardDetailItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  cardDetailText: {
+    fontSize: 12,
+    color: '#71717a',
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  emptyState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 48,
+    gap: 16,
   },
-});
+  emptyStateTitle: {
+    fontSize: 20,
+    fontWeight: '600',
+    color: '#ffffff',
+  },
+  emptyStateText: {
+    fontSize: 16,
+    color: '#71717a',
+    textAlign: 'center',
+  },
+  createButton: {
+    backgroundColor: '#3b82f6',
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 8,
+    marginTop: 8,
+  },
+  createButtonText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+}); 
