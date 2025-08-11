@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import * as SecureStore from 'expo-secure-store';
+import { spotifyService } from '../services/spotify';
 
 interface User {
   id: string;
@@ -15,6 +16,7 @@ interface AuthContextType {
   signUp: (email: string, password: string, name: string) => Promise<void>;
   signOut: () => Promise<void>;
   forgotPassword: (email: string) => Promise<void>;
+  handleSpotifyCallback: (code: string, state: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -116,6 +118,50 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
   };
 
+  const handleSpotifyCallback = async (code: string, state: string) => {
+    try {
+      console.log('🔄 AuthContext: Starting Spotify callback processing...');
+      setIsLoading(true);
+      
+      // Exchange the authorization code for access tokens
+      console.log('🔄 AuthContext: Exchanging code for tokens...');
+      const tokens = await spotifyService.exchangeCodeForTokens(code);
+      console.log('✅ AuthContext: Tokens received:', {
+        hasAccessToken: !!tokens.access_token,
+        hasRefreshToken: !!tokens.refresh_token,
+        expiresIn: tokens.expires_in
+      });
+      
+      // Get the Spotify user profile
+      console.log('🔄 AuthContext: Getting Spotify user profile...');
+      const spotifyUser = await spotifyService.getCurrentUser();
+      console.log('✅ AuthContext: User profile received:', {
+        id: spotifyUser.id,
+        email: spotifyUser.email,
+        name: spotifyUser.display_name
+      });
+      
+      // Create or update the user in your system
+      const userData: User = {
+        id: spotifyUser.id,
+        email: spotifyUser.email,
+        name: spotifyUser.display_name,
+      };
+      
+      // Store the user data
+      console.log('🔄 AuthContext: Storing user data...');
+      await SecureStore.setItemAsync('user', JSON.stringify(userData));
+      setUser(userData);
+      
+      console.log('✅ AuthContext: Spotify authentication successful');
+    } catch (error) {
+      console.error('❌ AuthContext: Spotify callback error:', error);
+      throw error;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const value: AuthContextType = {
     user,
     isAuthenticated,
@@ -124,6 +170,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     signUp,
     signOut,
     forgotPassword,
+    handleSpotifyCallback,
   };
 
   return (

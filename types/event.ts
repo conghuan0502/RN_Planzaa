@@ -1,3 +1,12 @@
+export interface SpotifyPlaylist {
+  id: string;
+  name: string;
+  description: string;
+  imageUrl?: string;
+  trackCount: number;
+  owner: string;
+}
+
 export interface Event {
   id: string;
   title: string;
@@ -18,6 +27,8 @@ export interface Event {
   // RSVP management
   attendees?: Attendee[];
   rsvpDeadline?: string;
+  // Spotify integration
+  spotifyPlaylist?: SpotifyPlaylist;
 }
 
 export interface Attendee {
