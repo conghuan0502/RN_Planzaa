@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View, Image, Pressable, Dimensions } from 'react-native';
+import { StyleSheet, Text, View, Image, Pressable, Dimensions, Linking, Alert } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { Event } from '../types/event';
 import { router } from 'expo-router';
@@ -54,6 +54,29 @@ export default function EventDetail({ event, onPress, showFullDetails = false }:
       case 'No': return 'times-circle';
       case 'Maybe': return 'question-circle';
       default: return 'circle';
+    }
+  };
+
+  const openSpotifyPlaylist = async (playlistId: string) => {
+    try {
+      // Try to open the Spotify app with the playlist
+      const spotifyUrl = `spotify://playlist/${playlistId}`;
+      const supported = await Linking.canOpenURL(spotifyUrl);
+      
+      if (supported) {
+        await Linking.openURL(spotifyUrl);
+      } else {
+        // Fallback to web URL if Spotify app is not installed
+        const webUrl = `https://open.spotify.com/playlist/${playlistId}`;
+        await Linking.openURL(webUrl);
+      }
+    } catch (error) {
+      console.error('Error opening Spotify playlist:', error);
+      Alert.alert(
+        'Error',
+        'Unable to open Spotify playlist. Please make sure Spotify is installed or try again.',
+        [{ text: 'OK' }]
+      );
     }
   };
 
@@ -122,6 +145,25 @@ export default function EventDetail({ event, onPress, showFullDetails = false }:
                 RSVP: {event.rsvpOption || 'Not Set'}
               </Text>
             </View>
+
+            {/* Spotify Playlist */}
+            {event.spotifyPlaylist && (
+              <View style={styles.detailItem}>
+                <FontAwesome5 name="music" size={14} color="#1DB954" />
+                <Pressable 
+                  style={styles.playlistItem}
+                  onPress={() => openSpotifyPlaylist(event.spotifyPlaylist!.id)}
+                >
+                  <View style={styles.playlistInfo}>
+                    <Text style={styles.playlistName}>{event.spotifyPlaylist.name}</Text>
+                    <Text style={styles.playlistDetails}>
+                      {event.spotifyPlaylist.trackCount} tracks • {event.spotifyPlaylist.owner}
+                    </Text>
+                  </View>
+                  <FontAwesome5 name="external-link-alt" size={12} color="#1DB954" />
+                </Pressable>
+              </View>
+            )}
           </View>
         )}
 
@@ -241,5 +283,29 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 14,
     fontWeight: '600',
+  },
+  playlistItem: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    backgroundColor: '#1f1f23',
+    borderRadius: 8,
+    marginLeft: 8,
+  },
+  playlistInfo: {
+    flex: 1,
+  },
+  playlistName: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 2,
+  },
+  playlistDetails: {
+    color: '#a1a1aa',
+    fontSize: 12,
   },
 });

@@ -112,6 +112,18 @@ export default function EventCard({ event, size = 'medium', onPress }: EventCard
             <Text style={styles.rsvpText}>RSVP: {event.rsvpOption}</Text>
           </View>
         )}
+
+        {/* Show playlist indicator */}
+        {event.spotifyPlaylist && (
+          <View style={styles.playlistIndicator}>
+            <FontAwesome5 
+              name="music" 
+              size={12} 
+              color="#1DB954" 
+            />
+            <Text style={styles.playlistText}>Playlist</Text>
+          </View>
+        )}
       </View>
     </Pressable>
   );
@@ -231,6 +243,20 @@ const styles = StyleSheet.create({
   rsvpText: {
     fontSize: 12,
     color: '#10b981',
+    fontWeight: '500',
+  },
+  playlistIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#3f3f46',
+  },
+  playlistText: {
+    fontSize: 12,
+    color: '#1DB954',
     fontWeight: '500',
   },
 });

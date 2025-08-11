@@ -6,7 +6,8 @@ import { router } from 'expo-router';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useEvents } from '../../contexts/EventContext';
 import { useAuth } from '../../contexts/AuthContext';
-import { CreateEventData } from '../../types/event';
+import { CreateEventData, SpotifyPlaylist } from '../../types/event';
+import { SpotifyPlaylistSelector } from '../../components/SpotifyPlaylistSelector';
 
 export default function Create() {
   const { addEvent } = useEvents();
@@ -24,6 +25,7 @@ export default function Create() {
     isPublic: true,
     maxAttendees: undefined,
   });
+  const [selectedPlaylist, setSelectedPlaylist] = useState<SpotifyPlaylist | undefined>(undefined);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showStartTimePicker, setShowStartTimePicker] = useState(false);
   const [showEndTimePicker, setShowEndTimePicker] = useState(false);
@@ -55,13 +57,14 @@ export default function Create() {
     }
 
     try {
-      // Create event with user ID
+      // Create event with user ID and playlist
       const newEvent = addEvent({
         ...formData,
         title: formData.title.trim(),
         location: formData.location.trim(),
         description: formData.description.trim(),
         dressCode: formData.dressCode.trim(),
+        spotifyPlaylist: selectedPlaylist,
       });
 
       // Show success message and navigate back to home
@@ -330,6 +333,12 @@ export default function Create() {
               onChangeText={(text) => setFormData({ ...formData, dressCode: text })}
             />
           </View>
+
+          {/* Spotify Playlist */}
+          <SpotifyPlaylistSelector
+            selectedPlaylist={selectedPlaylist}
+            onPlaylistSelect={setSelectedPlaylist}
+          />
 
           {/* Event Settings */}
           <View style={styles.section}>

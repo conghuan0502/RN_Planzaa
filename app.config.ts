@@ -7,7 +7,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   version: '1.0.0',
   orientation: 'portrait',
   icon: './assets/images/icon.png',
-  scheme: 'planzaa',
+  scheme: ['planzaa', 'exp'],
   userInterfaceStyle: 'automatic',
   splash: {
     image: './assets/images/splash-icon.png',
@@ -19,14 +19,37 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ],
   ios: {
     supportsTablet: true,
-    bundleIdentifier: 'com.planzaa.app'
+    bundleIdentifier: 'com.planzaa.app',
+    infoPlist: {
+      CFBundleURLTypes: [
+        {
+          CFBundleURLName: 'planzaa',
+          CFBundleURLSchemes: ['planzaa', 'exp']
+        }
+      ]
+    }
   },
   android: {
     adaptiveIcon: {
       foregroundImage: './assets/images/adaptive-icon.png',
       backgroundColor: '#ffffff'
     },
-    package: 'com.planzaa.app'
+    package: 'com.planzaa.app',
+    intentFilters: [
+      {
+        action: 'VIEW',
+        autoVerify: true,
+        data: [
+          {
+            scheme: 'planzaa'
+          },
+          {
+            scheme: 'exp'
+          }
+        ],
+        category: ['BROWSABLE', 'DEFAULT']
+      }
+    ]
   },
   web: {
     bundler: 'metro',

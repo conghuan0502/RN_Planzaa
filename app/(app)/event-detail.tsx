@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View, Image, ScrollView, Pressable, Alert, Share } from 'react-native';
+import { StyleSheet, Text, View, Image, ScrollView, Pressable, Alert, Share, Linking, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -65,6 +65,29 @@ export default function EventDetail() {
       });
     } catch (error) {
       Alert.alert('Error', 'Failed to share event');
+    }
+  };
+
+  const openSpotifyPlaylist = async (playlistId: string) => {
+    try {
+      // Try to open the Spotify app with the playlist
+      const spotifyUrl = `spotify://playlist/${playlistId}`;
+      const supported = await Linking.canOpenURL(spotifyUrl);
+      
+      if (supported) {
+        await Linking.openURL(spotifyUrl);
+      } else {
+        // Fallback to web URL if Spotify app is not installed
+        const webUrl = `https://open.spotify.com/playlist/${playlistId}`;
+        await Linking.openURL(webUrl);
+      }
+    } catch (error) {
+      console.error('Error opening Spotify playlist:', error);
+      Alert.alert(
+        'Error',
+        'Unable to open Spotify playlist. Please make sure Spotify is installed or try again.',
+        [{ text: 'OK' }]
+      );
     }
   };
 
@@ -169,6 +192,38 @@ export default function EventDetail() {
               </View>
               <View style={styles.sectionContent}>
                 <Text style={styles.descriptionText}>{event.description}</Text>
+              </View>
+            </View>
+          )}
+
+          {/* Spotify Playlist Section */}
+          {event.spotifyPlaylist && (
+            <View style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <FontAwesome5 name="music" size={20} color="#1DB954" />
+                <Text style={styles.sectionTitle}>Event Playlist</Text>
+              </View>
+              <View style={styles.sectionContent}>
+                <TouchableOpacity 
+                  style={styles.playlistContainer}
+                  onPress={() => openSpotifyPlaylist(event.spotifyPlaylist!.id)}
+                  activeOpacity={0.7}
+                >
+                  {event.spotifyPlaylist.imageUrl && (
+                    <Image 
+                      source={{ uri: event.spotifyPlaylist.imageUrl }} 
+                      style={styles.playlistImage}
+                    />
+                  )}
+                  <View style={styles.playlistInfo}>
+                    <Text style={styles.playlistName}>{event.spotifyPlaylist.name}</Text>
+                    <Text style={styles.playlistOwner}>{event.spotifyPlaylist.owner}</Text>
+                    <Text style={styles.playlistTracks}>
+                      {event.spotifyPlaylist.trackCount} tracks
+                    </Text>
+                  </View>
+                  <FontAwesome5 name="external-link-alt" size={16} color="#1DB954" />
+                </TouchableOpacity>
               </View>
             </View>
           )}
@@ -433,5 +488,39 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 16,
     fontWeight: '600',
+  },
+  playlistContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#27272a',
+    borderRadius: 8,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#1DB954',
+    borderStyle: 'solid',
+  },
+  playlistImage: {
+    width: 48,
+    height: 48,
+    borderRadius: 6,
+  },
+  playlistInfo: {
+    flex: 1,
+  },
+  playlistName: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '500',
+    marginBottom: 2,
+  },
+  playlistOwner: {
+    color: '#71717a',
+    fontSize: 14,
+    marginBottom: 2,
+  },
+  playlistTracks: {
+    color: '#71717a',
+    fontSize: 12,
   },
 });

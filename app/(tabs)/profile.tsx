@@ -3,6 +3,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
+import { useAuth } from '../../contexts/AuthContext';
+import { SpotifyLoginButton } from '../../components/SpotifyLoginButton';
 
 interface MenuItemProps {
   icon: string;
@@ -29,18 +31,12 @@ const MenuItem = ({ icon, title, onPress, isLoading }: MenuItemProps) => (
 
 export default function Profile() {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const { user, signOut } = useAuth();
 
   const handleLogout = async () => {
     try {
       setIsLoggingOut(true);
-      
-      // Simulate logout process
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      // TODO: Clear any stored user data, tokens, etc.
-      // Example: await AsyncStorage.clear();
-      
-      // Navigate to welcome screen
+      await signOut();
       router.replace('/(auth)/login');
     } catch (error) {
       console.error('Logout error:', error);
@@ -90,8 +86,8 @@ export default function Profile() {
               style={styles.avatar}
             />
           </View>
-          <Text style={styles.userName}>Ethan Carter</Text>
-          <Text style={styles.userEmail}>ethan.carter@email.com</Text>
+          <Text style={styles.userName}>{user?.name || 'User'}</Text>
+          <Text style={styles.userEmail}>{user?.email || 'user@example.com'}</Text>
         </View>
 
         {/* Manage Section */}
@@ -130,6 +126,23 @@ export default function Profile() {
               title="Logout"
               onPress={handleLogout}
               isLoading={isLoggingOut}
+            />
+          </View>
+        </View>
+
+        {/* Spotify Integration Section */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Music Integration</Text>
+          <View style={styles.spotifyContainer}>
+            <SpotifyLoginButton
+              onSuccess={() => {
+                console.log('Spotify connected successfully!');
+                // You can add a toast notification here
+              }}
+              onError={(error) => {
+                console.error('Spotify connection error:', error);
+                // You can add a toast notification here
+              }}
             />
           </View>
         </View>
@@ -226,5 +239,11 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#ffffff',
     fontWeight: '500',
+  },
+  spotifyContainer: {
+    backgroundColor: '#27272a',
+    borderRadius: 12,
+    padding: 20,
+    alignItems: 'center',
   },
 }); 
