@@ -1,10 +1,9 @@
 import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 import { ExpoRoot } from 'expo-router';
-import { ClerkProvider } from '@clerk/clerk-expo';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
-import Constants from 'expo-constants';
+import { AuthProvider } from './contexts/AuthContext';
 
 // Keep the splash screen visible while we fetch resources
 SplashScreen.preventAutoHideAsync();
@@ -29,8 +28,6 @@ export default function App() {
   }
 
   return (
-    <ClerkProvider publishableKey={Constants.expoConfig?.extra?.clerkPublishableKey ?? ''}>
-      <ExpoRoot context={require.context('./app')} />
-    </ClerkProvider>
+    <ExpoRoot context={require.context('./app')} />
   );
 } 

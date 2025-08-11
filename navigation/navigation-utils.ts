@@ -1,5 +1,4 @@
-import { router, usePathname, useSegments } from 'expo-router';
-import { useEffect } from 'react';
+import { router } from 'expo-router';
 
 /**
  * Navigation Constants
@@ -16,43 +15,15 @@ export const ROUTES = {
     CREATE: '/(tabs)/create' as const,
     PROFILE: '/(tabs)/profile' as const,
   },
+  APP: {
+    USER_PROFILE: '/(app)/profile' as const,
+  },
 } as const;
-
-/**
- * Navigation Guards
- * Utility functions to protect routes based on authentication state
- */
-
-// Helper to check if the user is in an authentication flow
-const useIsInAuthGroup = () => {
-  const segments = useSegments();
-  return segments[0] === '(auth)';
-};
-
-// Hook to protect routes based on authentication state
-export function useProtectedRoute(isSignedIn: boolean) {
-  const segments = useSegments();
-  const pathname = usePathname();
-
-  useEffect(() => {
-    const inAuthGroup = segments[0] === '(auth)';
-
-    if (!isSignedIn && !inAuthGroup) {
-      // Redirect to login if not signed in and trying to access protected routes
-      router.replace(ROUTES.AUTH.LOGIN);
-    } else if (isSignedIn && inAuthGroup) {
-      // Redirect to home if signed in and trying to access auth routes
-      router.replace(ROUTES.TABS.HOME);
-    }
-  }, [isSignedIn, segments]);
-}
 
 /**
  * Navigation Utilities
  * Helper functions for common navigation tasks
  */
-
-// Navigation action creators
 export const navigationActions = {
   // Auth actions
   navigateToLogin: () => router.push(ROUTES.AUTH.LOGIN),
@@ -67,7 +38,7 @@ export const navigationActions = {
   // App actions
   navigateToUserProfile: (userId?: string) => {
     router.push({
-      pathname: ROUTES.TABS.PROFILE,
+      pathname: ROUTES.APP.USER_PROFILE,
       params: userId ? { userId } : undefined,
     });
   },
@@ -108,16 +79,4 @@ export const linking = {
       },
     },
   },
-};
-
-// Export a custom hook for navigation state
-export const useNavigationState = () => {
-  const pathname = usePathname();
-  const segments = useSegments();
-
-  return {
-    currentRoute: pathname,
-    isInAuthGroup: useIsInAuthGroup(),
-    segments,
-  };
 };
