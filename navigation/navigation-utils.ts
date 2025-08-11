@@ -17,6 +17,8 @@ export const ROUTES = {
   },
   APP: {
     USER_PROFILE: '/(app)/profile' as const,
+    EVENT_DETAIL: '/(app)/event-detail' as const,
+    EVENT_CONFIG: '/(app)/event-config' as const,
   },
 } as const;
 
@@ -40,6 +42,18 @@ export const navigationActions = {
     router.push({
       pathname: ROUTES.APP.USER_PROFILE,
       params: userId ? { userId } : undefined,
+    });
+  },
+  navigateToEventDetail: (eventId: string) => {
+    router.push({
+      pathname: ROUTES.APP.EVENT_DETAIL,
+      params: { eventId },
+    });
+  },
+  navigateToEventConfig: (eventId: string) => {
+    router.push({
+      pathname: ROUTES.APP.EVENT_CONFIG,
+      params: { eventId },
     });
   },
 
@@ -75,6 +89,8 @@ export const linking = {
       '/(app)': {
         screens: {
           profile: 'profile/:userId?',
+          'event-detail': 'event-detail/:eventId',
+          'event-config': 'event-config/:eventId',
         },
       },
     },

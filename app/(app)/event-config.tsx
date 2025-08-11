@@ -1,0 +1,652 @@
+import React, { useState, useEffect } from 'react';
+import { StyleSheet, Text, View, Image, ScrollView, Pressable, Alert, TextInput, Switch } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { FontAwesome5 } from '@expo/vector-icons';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEvents } from '../../contexts/EventContext';
+import { useAuth } from '../../contexts/AuthContext';
+import { Event } from '../../types/event';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import { Platform } from 'react-native';
+
+export default function EventConfig() {
+  const { eventId } = useLocalSearchParams<{ eventId: string }>();
+  const { events } = useEvents();
+  const { user } = useAuth();
+  const [isEditing, setIsEditing] = useState(false);
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [showStartTimePicker, setShowStartTimePicker] = useState(false);
+  const [showEndTimePicker, setShowEndTimePicker] = useState(false);
+  
+  // Find the event by ID
+  const event = events.find(e => e.id === eventId);
+  
+  // Form state for editing
+  const [formData, setFormData] = useState<Partial<Event>>({});
+  const [selectedDate, setSelectedDate] = useState(new Date());
+  const [selectedStartTime, setSelectedStartTime] = useState(new Date());
+  const [selectedEndTime, setSelectedEndTime] = useState(new Date());
+
+  useEffect(() => {
+    if (event) {
+      setFormData(event);
+      // Parse date and time strings to Date objects
+      try {
+        const dateParts = event.date.split(', ');
+        const month = dateParts[1].split(' ')[0];
+        const day = parseInt(dateParts[1].split(' ')[1]);
+        const year = parseInt(dateParts[2]);
+        const date = new Date(`${month} ${day}, ${year}`);
+        setSelectedDate(date);
+      } catch (error) {
+        console.error('Error parsing date:', error);
+      }
+    }
+  }, [event]);
+
+  if (!event) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <View style={styles.errorContainer}>
+          <FontAwesome5 name="exclamation-triangle" size={48} color="#ef4444" />
+          <Text style={styles.errorTitle}>Event Not Found</Text>
+          <Text style={styles.errorText}>The event you're looking for doesn't exist.</Text>
+          <Pressable style={styles.backButton} onPress={() => router.back()}>
+            <Text style={styles.backButtonText}>Go Back</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // Check if current user is the host
+  const isHost = event.createdBy === user?.id;
+  
+  if (!isHost) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <View style={styles.errorContainer}>
+          <FontAwesome5 name="lock" size={48} color="#f59e0b" />
+          <Text style={styles.errorTitle}>Access Denied</Text>
+          <Text style={styles.errorText}>Only the event host can modify this event.</Text>
+          <Pressable style={styles.backButton} onPress={() => router.back()}>
+            <Text style={styles.backButtonText}>Go Back</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const handleBack = () => {
+    if (isEditing) {
+      Alert.alert(
+        'Discard Changes?',
+        'Are you sure you want to discard your changes?',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Discard', style: 'destructive', onPress: () => router.back() }
+        ]
+      );
+    } else {
+      router.back();
+    }
+  };
+
+  const handleSave = () => {
+    // TODO: Implement save functionality
+    Alert.alert('Success', 'Event updated successfully!');
+    setIsEditing(false);
+  };
+
+  const handleDelete = () => {
+    Alert.alert(
+      'Delete Event?',
+      'Are you sure you want to delete this event? This action cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { 
+          text: 'Delete', 
+          style: 'destructive', 
+          onPress: () => {
+            // TODO: Implement delete functionality
+            Alert.alert('Deleted', 'Event has been deleted.');
+            router.back();
+          }
+        }
+      ]
+    );
+  };
+
+  const formatDate = (date: Date): string => {
+    const options: Intl.DateTimeFormatOptions = {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric'
+    };
+    return date.toLocaleString('en-US', options);
+  };
+
+  const formatTime = (date: Date): string => {
+    const options: Intl.DateTimeFormatOptions = {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true
+    };
+    return date.toLocaleString('en-US', options);
+  };
+
+  const handleDateChange = (event: any, date?: Date) => {
+    setShowDatePicker(false);
+    if (date) {
+      setSelectedDate(date);
+      setFormData(prev => ({ ...prev, date: formatDate(date) }));
+    }
+  };
+
+  const handleStartTimeChange = (event: any, date?: Date) => {
+    setShowStartTimePicker(false);
+    if (date) {
+      setSelectedStartTime(date);
+      setFormData(prev => ({ ...prev, startTime: formatTime(date) }));
+    }
+  };
+
+  const handleEndTimeChange = (event: any, date?: Date) => {
+    setShowEndTimePicker(false);
+    if (date) {
+      setSelectedEndTime(date);
+      setFormData(prev => ({ ...prev, endTime: formatTime(date) }));
+    }
+  };
+
+  const renderEditableField = (
+    label: string,
+    value: string,
+    field: keyof Event,
+    placeholder?: string,
+    multiline?: boolean
+  ) => (
+    <View style={styles.inputGroup}>
+      <Text style={styles.label}>{label}</Text>
+      {isEditing ? (
+        <TextInput
+          style={[styles.input, multiline && styles.textArea]}
+          value={formData[field] as string || ''}
+          onChangeText={(text) => setFormData(prev => ({ ...prev, [field]: text }))}
+          placeholder={placeholder}
+          placeholderTextColor="#71717a"
+          multiline={multiline}
+          numberOfLines={multiline ? 4 : 1}
+          textAlignVertical={multiline ? 'top' : 'center'}
+        />
+      ) : (
+        <View style={styles.readOnlyField}>
+          <Text style={styles.readOnlyText}>{value || 'Not set'}</Text>
+        </View>
+      )}
+    </View>
+  );
+
+  const renderDateField = (label: string, value: string, onPress: () => void) => (
+    <View style={styles.inputGroup}>
+      <Text style={styles.label}>{label}</Text>
+      {isEditing ? (
+        <Pressable style={styles.input} onPress={onPress}>
+          <Text style={[styles.inputText, value ? { color: '#ffffff' } : undefined]}>
+            {value || 'Select date/time'}
+          </Text>
+          <FontAwesome5 name="calendar" size={16} color="#71717a" />
+        </Pressable>
+      ) : (
+        <View style={styles.readOnlyField}>
+          <Text style={styles.readOnlyText}>{value}</Text>
+        </View>
+      )}
+    </View>
+  );
+
+  return (
+    <SafeAreaView style={styles.container} edges={['top']}>
+      {/* Header */}
+      <View style={styles.header}>
+        <Pressable onPress={handleBack} style={styles.backButton}>
+          <FontAwesome5 name="arrow-left" size={20} color="#ffffff" />
+        </Pressable>
+        <Text style={styles.headerTitle}>
+          {isEditing ? 'Edit Event' : 'Event Configuration'}
+        </Text>
+        <View style={styles.headerActions}>
+          {isEditing ? (
+            <>
+              <Pressable onPress={() => setIsEditing(false)} style={styles.cancelButton}>
+                <Text style={styles.cancelButtonText}>Cancel</Text>
+              </Pressable>
+              <Pressable onPress={handleSave} style={styles.saveButton}>
+                <Text style={styles.saveButtonText}>Save</Text>
+              </Pressable>
+            </>
+          ) : (
+            <Pressable onPress={() => setIsEditing(true)} style={styles.editButton}>
+              <FontAwesome5 name="edit" size={16} color="#ffffff" />
+              <Text style={styles.editButtonText}>Edit</Text>
+            </Pressable>
+          )}
+        </View>
+      </View>
+
+      <ScrollView 
+        style={styles.scrollView}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        {/* Event Cover Image */}
+        <View style={styles.imageSection}>
+          <Image
+            source={{ uri: event.coverImage }}
+            style={styles.coverImage}
+            resizeMode="cover"
+          />
+          {isEditing && (
+            <Pressable style={styles.changeImageButton}>
+              <FontAwesome5 name="camera" size={16} color="#ffffff" />
+              <Text style={styles.changeImageText}>Change Image</Text>
+            </Pressable>
+          )}
+        </View>
+
+        {/* Event Content */}
+        <View style={styles.content}>
+          {/* Event Title */}
+          {renderEditableField('Event Title', event.title, 'title', 'Enter event title')}
+
+          {/* Date */}
+          {renderDateField('Date', event.date, () => setShowDatePicker(true))}
+
+          {/* Time */}
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Time</Text>
+            {isEditing ? (
+              <View style={styles.timeContainer}>
+                <Pressable 
+                  style={[styles.input, styles.timeInput]}
+                  onPress={() => setShowStartTimePicker(true)}
+                >
+                  <Text style={[styles.inputText, formData.startTime ? { color: '#ffffff' } : undefined]}>
+                    {formData.startTime || 'Start time'}
+                  </Text>
+                  <FontAwesome5 name="clock" size={16} color="#71717a" />
+                </Pressable>
+
+                <Text style={styles.timeSeparator}>to</Text>
+
+                <Pressable 
+                  style={[styles.input, styles.timeInput]}
+                  onPress={() => setShowEndTimePicker(true)}
+                >
+                  <Text style={[styles.inputText, formData.endTime ? { color: '#ffffff' } : undefined]}>
+                    {formData.endTime || 'End time'}
+                  </Text>
+                  <FontAwesome5 name="clock" size={16} color="#71717a" />
+                </Pressable>
+              </View>
+            ) : (
+              <View style={styles.readOnlyField}>
+                <Text style={styles.readOnlyText}>
+                  {event.startTime} - {event.endTime}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          {/* Location */}
+          {renderEditableField('Location', event.location, 'location', 'Enter location')}
+
+          {/* Description */}
+          {renderEditableField(
+            'Description', 
+            event.description, 
+            'description', 
+            'Enter description',
+            true
+          )}
+
+          {/* Dress Code */}
+          {renderEditableField('Dress Code', event.dressCode, 'dressCode', 'Enter dress code')}
+
+          {/* Event Settings */}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Event Settings</Text>
+            
+            {/* RSVP Required */}
+            <View style={styles.settingRow}>
+              <View style={styles.settingInfo}>
+                <Text style={styles.settingLabel}>RSVP Required</Text>
+                <Text style={styles.settingDescription}>Guests must RSVP to attend</Text>
+              </View>
+              <Switch
+                value={formData.rsvpRequired ?? true}
+                onValueChange={(value) => setFormData(prev => ({ ...prev, rsvpRequired: value }))}
+                disabled={!isEditing}
+                trackColor={{ false: '#3f3f46', true: '#3b82f6' }}
+                thumbColor="#ffffff"
+              />
+            </View>
+
+            {/* Public Event */}
+            <View style={styles.settingRow}>
+              <View style={styles.settingInfo}>
+                <Text style={styles.settingLabel}>Public Event</Text>
+                <Text style={styles.settingDescription}>Anyone can see and join this event</Text>
+              </View>
+              <Switch
+                value={formData.isPublic ?? true}
+                onValueChange={(value) => setFormData(prev => ({ ...prev, isPublic: value }))}
+                disabled={!isEditing}
+                trackColor={{ false: '#3f3f46', true: '#3b82f6' }}
+                thumbColor="#ffffff"
+              />
+            </View>
+
+            {/* Max Attendees */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>Max Attendees</Text>
+              {isEditing ? (
+                <TextInput
+                  style={styles.input}
+                  value={formData.maxAttendees?.toString() || ''}
+                  onChangeText={(text) => setFormData(prev => ({ ...prev, maxAttendees: parseInt(text) || undefined }))}
+                  placeholder="No limit"
+                  placeholderTextColor="#71717a"
+                  keyboardType="numeric"
+                />
+              ) : (
+                <View style={styles.readOnlyField}>
+                  <Text style={styles.readOnlyText}>
+                    {event.maxAttendees ? `${event.maxAttendees} people` : 'No limit'}
+                  </Text>
+                </View>
+              )}
+            </View>
+          </View>
+
+          {/* Date Pickers */}
+          {showDatePicker && (
+            <DateTimePicker
+              value={selectedDate}
+              mode="date"
+              display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+              onChange={handleDateChange}
+              minimumDate={new Date()}
+              textColor="#ffffff"
+            />
+          )}
+
+          {showStartTimePicker && (
+            <DateTimePicker
+              value={selectedStartTime}
+              mode="time"
+              display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+              onChange={handleStartTimeChange}
+              textColor="#ffffff"
+            />
+          )}
+
+          {showEndTimePicker && (
+            <DateTimePicker
+              value={selectedEndTime}
+              mode="time"
+              display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+              onChange={handleEndTimeChange}
+              textColor="#ffffff"
+            />
+          )}
+
+          {/* Danger Zone */}
+          <View style={styles.dangerZone}>
+            <Text style={styles.dangerZoneTitle}>Danger Zone</Text>
+            <Pressable style={styles.deleteButton} onPress={handleDelete}>
+              <FontAwesome5 name="trash" size={16} color="#ffffff" />
+              <Text style={styles.deleteButtonText}>Delete Event</Text>
+            </Pressable>
+          </View>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#18181b',
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#27272a',
+  },
+  backButton: {
+    padding: 8,
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#ffffff',
+    flex: 1,
+    textAlign: 'center',
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  editButton: {
+    backgroundColor: '#3b82f6',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  editButtonText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  cancelButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  cancelButtonText: {
+    color: '#71717a',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  saveButton: {
+    backgroundColor: '#10b981',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  saveButtonText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  scrollView: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingBottom: 20,
+  },
+  imageSection: {
+    position: 'relative',
+  },
+  coverImage: {
+    width: '100%',
+    height: 200,
+  },
+  changeImageButton: {
+    position: 'absolute',
+    bottom: 16,
+    right: 16,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  changeImageText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  content: {
+    padding: 20,
+    gap: 20,
+  },
+  inputGroup: {
+    gap: 8,
+  },
+  label: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: '#ffffff',
+  },
+  input: {
+    backgroundColor: '#27272a',
+    borderRadius: 12,
+    padding: 16,
+    color: '#ffffff',
+    fontSize: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  inputText: {
+    color: '#71717a',
+    fontSize: 16,
+  },
+  textArea: {
+    minHeight: 100,
+    paddingTop: 16,
+    textAlignVertical: 'top',
+  },
+  readOnlyField: {
+    backgroundColor: '#27272a',
+    borderRadius: 12,
+    padding: 16,
+  },
+  readOnlyText: {
+    color: '#e4e4e7',
+    fontSize: 16,
+  },
+  timeContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  timeInput: {
+    flex: 1,
+  },
+  timeSeparator: {
+    color: '#71717a',
+    fontSize: 16,
+  },
+  section: {
+    gap: 16,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#ffffff',
+    marginBottom: 8,
+  },
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#3f3f46',
+  },
+  settingInfo: {
+    flex: 1,
+  },
+  settingLabel: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: '#ffffff',
+    marginBottom: 4,
+  },
+  settingDescription: {
+    fontSize: 14,
+    color: '#71717a',
+  },
+  dangerZone: {
+    marginTop: 32,
+    padding: 20,
+    backgroundColor: '#1f1f23',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#ef4444',
+  },
+  dangerZoneTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#ef4444',
+    marginBottom: 16,
+  },
+  deleteButton: {
+    backgroundColor: '#ef4444',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+  },
+  deleteButtonText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  errorContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+    gap: 16,
+  },
+  errorTitle: {
+    fontSize: 20,
+    fontWeight: '600',
+    color: '#ffffff',
+  },
+  errorText: {
+    fontSize: 16,
+    color: '#71717a',
+    textAlign: 'center',
+  },
+  backButton: {
+    backgroundColor: '#3b82f6',
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 8,
+    marginTop: 8,
+  },
+  backButtonText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+});

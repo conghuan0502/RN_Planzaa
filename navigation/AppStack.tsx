@@ -26,6 +26,18 @@ export default function AppStack() {
           title: 'User Profile',
         }}
       />
+      <Stack.Screen
+        name="(app)/event-detail"
+        options={{
+          title: 'Event Details',
+        }}
+      />
+      <Stack.Screen
+        name="(app)/event-config"
+        options={{
+          title: 'Event Configuration',
+        }}
+      />
     </Stack>
   );
 }

@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { StyleSheet, Text, View, TextInput, Pressable, TouchableOpacity, ScrollView, Platform } from 'react-native';
+import { StyleSheet, Text, View, TextInput, Pressable, TouchableOpacity, ScrollView, Platform, KeyboardAvoidingView, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useEvents } from '../../contexts/EventContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { CreateEventData } from '../../types/event';
 
 export default function Create() {
   const { addEvent } = useEvents();
+  const { user } = useAuth();
   const [formData, setFormData] = useState<CreateEventData>({
     title: '',
     date: '',
@@ -18,6 +20,9 @@ export default function Create() {
     description: '',
     dressCode: '',
     rsvpOption: null,
+    rsvpRequired: true,
+    isPublic: true,
+    maxAttendees: undefined,
   });
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showStartTimePicker, setShowStartTimePicker] = useState(false);
@@ -28,16 +33,65 @@ export default function Create() {
 
   const handleCreateEvent = () => {
     // Validate form data
-    if (!formData.title || !formData.date || !formData.startTime || !formData.endTime || !formData.location) {
-      // TODO: Show error message
+    if (!formData.title.trim()) {
+      Alert.alert('Error', 'Please enter an event title');
+      return;
+    }
+    if (!formData.date) {
+      Alert.alert('Error', 'Please select a date');
+      return;
+    }
+    if (!formData.startTime) {
+      Alert.alert('Error', 'Please select a start time');
+      return;
+    }
+    if (!formData.endTime) {
+      Alert.alert('Error', 'Please select an end time');
+      return;
+    }
+    if (!formData.location.trim()) {
+      Alert.alert('Error', 'Please enter a location');
       return;
     }
 
-    // Create event
-    addEvent(formData);
+    try {
+      // Create event with user ID
+      const newEvent = addEvent({
+        ...formData,
+        title: formData.title.trim(),
+        location: formData.location.trim(),
+        description: formData.description.trim(),
+        dressCode: formData.dressCode.trim(),
+      });
 
-    // Navigate back to home
-    router.push('/(tabs)');
+      // Show success message and navigate back to home
+      Alert.alert(
+        'Success!', 
+        'Event created successfully!',
+        [
+          {
+            text: 'View Event',
+            onPress: () => {
+              // Navigate to the new event detail
+              router.push({
+                pathname: '/(app)/event-detail',
+                params: { eventId: newEvent.id }
+              });
+            }
+          },
+          {
+            text: 'Go Home',
+            onPress: () => {
+              // Navigate back to home screen to see the new event
+              router.push('/(tabs)');
+            },
+            style: 'cancel'
+          }
+        ]
+      );
+    } catch (error) {
+      Alert.alert('Error', 'Failed to create event. Please try again.');
+    }
   };
 
   const handleBack = () => {
@@ -104,19 +158,25 @@ export default function Create() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={handleBack} style={styles.backButton}>
-          <FontAwesome5 name="times" size={20} color="#ffffff" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Create Event</Text>
-      </View>
-
-      <ScrollView 
-        style={styles.scrollView}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+      <KeyboardAvoidingView 
+        style={styles.keyboardAvoidingView}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
       >
+        {/* Header */}
+        <View style={styles.header}>
+          <TouchableOpacity onPress={handleBack} style={styles.backButton}>
+            <FontAwesome5 name="times" size={20} color="#ffffff" />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Create Event</Text>
+        </View>
+
+        <ScrollView 
+          style={styles.scrollView}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+        >
         {/* Form */}
         <View style={styles.form}>
           {/* Event Title */}
@@ -270,6 +330,59 @@ export default function Create() {
               onChangeText={(text) => setFormData({ ...formData, dressCode: text })}
             />
           </View>
+
+          {/* Event Settings */}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Event Settings</Text>
+            
+            {/* RSVP Required */}
+            <View style={styles.settingRow}>
+              <View style={styles.settingInfo}>
+                <Text style={styles.settingLabel}>RSVP Required</Text>
+                <Text style={styles.settingDescription}>Guests must RSVP to attend</Text>
+              </View>
+              <TouchableOpacity
+                style={[styles.toggleButton, formData.rsvpRequired && styles.toggleButtonActive]}
+                onPress={() => setFormData(prev => ({ ...prev, rsvpRequired: !prev.rsvpRequired }))}
+              >
+                <Text style={[styles.toggleButtonText, formData.rsvpRequired && styles.toggleButtonTextActive]}>
+                  {formData.rsvpRequired ? 'Yes' : 'No'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Public Event */}
+            <View style={styles.settingRow}>
+              <View style={styles.settingInfo}>
+                <Text style={styles.settingLabel}>Public Event</Text>
+                <Text style={styles.settingDescription}>Anyone can see and join this event</Text>
+              </View>
+              <TouchableOpacity
+                style={[styles.toggleButton, formData.isPublic && styles.toggleButtonActive]}
+                onPress={() => setFormData(prev => ({ ...prev, isPublic: !prev.isPublic }))}
+              >
+                <Text style={[styles.toggleButtonText, formData.isPublic && styles.toggleButtonTextActive]}>
+                  {formData.isPublic ? 'Yes' : 'No'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Max Attendees */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>Max Attendees (Optional)</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="No limit"
+                placeholderTextColor="#71717a"
+                value={formData.maxAttendees?.toString() || ''}
+                onChangeText={(text) => {
+                  const value = text.trim() === '' ? undefined : parseInt(text);
+                  setFormData(prev => ({ ...prev, maxAttendees: value }));
+                }}
+                keyboardType="numeric"
+              />
+            </View>
+          </View>
         </View>
 
         {/* Create Button */}
@@ -279,7 +392,8 @@ export default function Create() {
         >
           <Text style={styles.createButtonText}>Create Event</Text>
         </TouchableOpacity>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -288,6 +402,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#18181b',
+  },
+  keyboardAvoidingView: {
+    flex: 1,
   },
   header: {
     flexDirection: 'row',
@@ -391,5 +508,55 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 16,
     fontWeight: '600',
+  },
+  section: {
+    gap: 16,
+    marginTop: 8,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#ffffff',
+    marginBottom: 8,
+  },
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#3f3f46',
+  },
+  settingInfo: {
+    flex: 1,
+  },
+  settingLabel: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: '#ffffff',
+    marginBottom: 4,
+  },
+  settingDescription: {
+    fontSize: 14,
+    color: '#71717a',
+  },
+  toggleButton: {
+    backgroundColor: '#3f3f46',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 8,
+    minWidth: 60,
+    alignItems: 'center',
+  },
+  toggleButtonActive: {
+    backgroundColor: '#3b82f6',
+  },
+  toggleButtonText: {
+    color: '#71717a',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  toggleButtonTextActive: {
+    color: '#ffffff',
   },
 }); 
