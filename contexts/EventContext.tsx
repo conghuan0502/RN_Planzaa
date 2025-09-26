@@ -3,6 +3,7 @@ import { Event, CreateEventData } from '../types/event';
 
 interface EventContextType {
   events: Event[];
+  userEvents: Event[];
   addEvent: (eventData: CreateEventData) => Event;
   updateEvent: (eventId: string, updates: Partial<Event>) => Event | null;
   deleteEvent: (eventId: string) => boolean;
@@ -12,9 +13,16 @@ interface EventContextType {
   getEventsByUser: (userId: string) => Event[];
   getNewEvents: (limit?: number) => Event[];
   refreshEvents: () => void;
+  refreshUserEvents: () => Promise<void>;
+  loadMoreEvents: () => Promise<void>;
+  loadMoreUserEvents: () => Promise<void>;
   isNewEvent: (event: Event) => boolean;
   hasNewEvents: () => boolean;
   markEventAsSeen: (eventId: string) => void;
+  hasMoreEvents: boolean;
+  hasMoreUserEvents: boolean;
+  loading: boolean;
+  loadingMore: boolean;
 }
 
 const EventContext = createContext<EventContextType | undefined>(undefined);
@@ -37,67 +45,77 @@ const sortEventsByCreation = (events: Event[]): Event[] => {
 // Utility function to sort events by date (upcoming first)
 const sortEventsByDate = (events: Event[]): Event[] => {
   return [...events].sort((a, b) => {
-    const dateA = new Date(a.date);
-    const dateB = new Date(b.date);
+    const dateA = new Date(a.startDate);
+    const dateB = new Date(b.startDate);
     return dateA.getTime() - dateB.getTime();
   });
 };
 
+// Utility function to transform API event to frontend format
+const transformApiEvent = (apiEvent: any): Event => {
+  console.log('🔄 Transforming API Event:', apiEvent._id || apiEvent.id);
+  console.log('📋 Raw API Event Data:', JSON.stringify(apiEvent, null, 2));
+  
+  const transformedEvent = {
+    _id: apiEvent._id,
+    id: apiEvent._id || apiEvent.id,
+    title: apiEvent.title,
+    description: apiEvent.description,
+    startDate: apiEvent.startDate,
+    endDate: apiEvent.endDate,
+    startTime: apiEvent.startTime,
+    endTime: apiEvent.endTime,
+    location: apiEvent.location,
+    creator: apiEvent.creator,
+    organizer: apiEvent.creator?.name || 'Unknown',
+    participants: apiEvent.participants || [],
+    maxParticipants: apiEvent.maxParticipants,
+    maxAttendees: apiEvent.maxParticipants,
+    poster: apiEvent.poster,
+    category: apiEvent.category,
+    tags: apiEvent.tags || [],
+    isPublic: apiEvent.isPublic,
+    rsvpRequired: apiEvent.rsvpRequired,
+    rsvpOption: apiEvent.userParticipantStatus || null,
+    dressCode: apiEvent.dressCode,
+    hasImageAlbum: apiEvent.imageAlbum && apiEvent.imageAlbum.length > 0,
+    hasWeather: !!apiEvent.weather,
+    hasTodoList: apiEvent.todoList && apiEvent.todoList.length > 0,
+    todoItems: apiEvent.todoList || [],
+    todoList: apiEvent.todoList || [],
+    spotifyPlaylist: apiEvent.spotifyPlaylist,
+    attendees: apiEvent.participants || [],
+    inviteLink: apiEvent.inviteLink,
+    weather: apiEvent.weather,
+    imageAlbum: apiEvent.imageAlbum,
+    status: apiEvent.status,
+    confirmedParticipantsCount: apiEvent.confirmedParticipantsCount,
+    formattedStartDateTime: apiEvent.formattedStartDateTime,
+    formattedEndDateTime: apiEvent.formattedEndDateTime,
+    durationMinutes: apiEvent.durationMinutes,
+    todoStats: apiEvent.todoStats,
+    overdueTodos: apiEvent.overdueTodos,
+    userParticipantStatus: apiEvent.userParticipantStatus,
+    userJoinedAt: apiEvent.userJoinedAt,
+    createdAt: apiEvent.createdAt,
+    updatedAt: apiEvent.updatedAt
+  };
+  
+  console.log('✅ Transformed Event:', JSON.stringify(transformedEvent, null, 2));
+  return transformedEvent;
+};
+
 export function EventProvider({ children }: { children: React.ReactNode }) {
-  const [events, setEvents] = useState<Event[]>([
-    // Sample events for demonstration
-    {
-      id: '1',
-      title: 'Team Building Workshop',
-      date: 'Mon, Dec 23, 2024',
-      startTime: '9:00 AM',
-      endTime: '5:00 PM',
-      location: 'Conference Room A, Tech Hub',
-      description: 'Join us for an exciting team building workshop where we\'ll strengthen collaboration, improve communication, and build lasting relationships. Activities include trust exercises, problem-solving challenges, and team games.',
-      dressCode: 'Business Casual',
-      rsvpOption: 'Yes',
-      createdAt: new Date().toISOString(),
-      createdBy: 'current-user',
-      coverImage: 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?w=800&h=600&fit=crop',
-      rsvpRequired: true,
-      isPublic: true,
-      maxAttendees: 50,
-    },
-    {
-      id: '2',
-      title: 'Product Launch Party',
-      date: 'Fri, Dec 27, 2024',
-      startTime: '7:00 PM',
-      endTime: '11:00 PM',
-      location: 'Downtown Event Center',
-      description: 'Celebrate the launch of our latest product with food, drinks, and networking. Meet industry leaders and potential partners while enjoying live music and entertainment.',
-      dressCode: 'Cocktail Attire',
-      rsvpOption: 'Maybe',
-      createdAt: new Date().toISOString(),
-      createdBy: 'current-user',
-      coverImage: 'https://images.unsplash.com/photo-1511795409834-ef04bbd61622?w=800&h=600&fit=crop',
-      rsvpRequired: true,
-      isPublic: true,
-      maxAttendees: 100,
-    },
-    {
-      id: '3',
-      title: 'Holiday Networking Mixer',
-      date: 'Wed, Dec 25, 2024',
-      startTime: '6:00 PM',
-      endTime: '9:00 PM',
-      location: 'The Grand Hotel Ballroom',
-      description: 'Connect with professionals in your industry during this festive holiday networking event. Enjoy holiday treats, warm beverages, and meaningful conversations.',
-      dressCode: 'Holiday Festive',
-      rsvpOption: null,
-      createdAt: new Date().toISOString(),
-      createdBy: 'current-user',
-      coverImage: 'https://images.unsplash.com/photo-1540317580384-e5d43867caa6?w=800&h=600&fit=crop',
-      rsvpRequired: false,
-      isPublic: false,
-      maxAttendees: 30,
-    },
-  ]);
+  const [events, setEvents] = useState<Event[]>([]);
+  const [userEvents, setUserEvents] = useState<Event[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMoreEvents, setHasMoreEvents] = useState(true);
+  const [hasMoreUserEvents, setHasMoreUserEvents] = useState(true);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [currentUserPage, setCurrentUserPage] = useState(1);
+  const [lastFetchTime, setLastFetchTime] = useState<number>(0);
+  const [lastUserFetchTime, setLastUserFetchTime] = useState<number>(0);
 
   // Sort events by creation date (newest first) whenever events change
   useEffect(() => {
@@ -105,16 +123,28 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const addEvent = useCallback((eventData: CreateEventData): Event => {
+    const { poster, ...eventDetails } = eventData;
     const newEvent: Event = {
-      ...eventData,
+      ...eventDetails,
       id: Math.random().toString(36).substring(7),
       createdAt: new Date().toISOString(),
-      createdBy: 'current-user', // TODO: Replace with actual user ID from AuthContext
-      coverImage: 'https://images.unsplash.com/photo-1492684223066-81342ee5ff30', // Default event image
+      creator: {
+        _id: 'current-user',
+        name: 'Current User',
+        email: 'user@example.com'
+      }, // TODO: Replace with actual user data from AuthContext
       // Set default values for new fields if not provided
       rsvpRequired: eventData.rsvpRequired ?? true,
       isPublic: eventData.isPublic ?? true,
-      maxAttendees: eventData.maxAttendees,
+      maxParticipants: eventData.maxAttendees,
+      hasImageAlbum: eventData.hasImageAlbum ?? false,
+      hasWeather: eventData.hasWeather ?? false,
+      hasTodoList: (eventData as any).hasTodoList ?? false,
+      todoItems: (eventData as any).todoItems ?? [],
+      participants: [],
+      tags: [],
+      category: '',
+      updatedAt: new Date().toISOString()
     };
 
     setEvents(prevEvents => {
@@ -157,10 +187,10 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
     const now = new Date();
     const upcoming = events
       .filter(event => {
-        const eventDate = new Date(event.date);
+        const eventDate = new Date(event.startDate);
         return eventDate > now;
       })
-      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+      .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
     
     return upcoming.slice(0, limit);
   }, [events]);
@@ -173,7 +203,7 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
   }, [events]);
 
   const getEventsByUser = useCallback((userId: string) => {
-    return events.filter(event => event.createdBy === userId);
+    return events.filter(event => event.creator?._id === userId);
   }, [events]);
 
   const hasNewEvents = useCallback(() => {
@@ -186,15 +216,151 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
     setEvents(prevEvents => [...prevEvents]);
   }, []);
 
-  const refreshEvents = useCallback(() => {
-    // This function can be used to refresh events from an API in the future
-    // For now, it just triggers a re-render and sorts events
-    setEvents(prevEvents => sortEventsByCreation(prevEvents));
-  }, []);
+  const refreshEvents = useCallback(async () => {
+    // Throttle API calls - only allow one call per 5 seconds
+    const now = Date.now();
+    if (now - lastFetchTime < 5000) {
+      console.log('🚫 Throttled: Events refresh called too soon, skipping');
+      return;
+    }
+
+    setLoading(true);
+    setCurrentPage(1);
+    setLastFetchTime(now);
+    
+    try {
+      console.log('🔄 Fetching events from API...');
+      // Import the API service dynamically to avoid circular dependencies
+      const { apiService } = await import('../services/api');
+      
+      // Fetch both created and joined events
+      const [myEventsResponse, joinedEventsResponse] = await Promise.all([
+        apiService.getMyEvents({ page: 1, limit: 20 }),
+        apiService.getJoinedEvents({ page: 1, limit: 20 })
+      ]);
+
+      // Transform and combine events
+      const myEvents = (myEventsResponse.events || []).map(transformApiEvent);
+      const joinedEvents = (joinedEventsResponse.events || []).map(transformApiEvent);
+      
+      // Debug: Log API responses
+      console.log('🔄 EventContext - API Response Debug:');
+      console.log('📊 My Events Response:', JSON.stringify(myEventsResponse, null, 2));
+      console.log('📊 Joined Events Response:', JSON.stringify(joinedEventsResponse, null, 2));
+      console.log('🔄 Transformed My Events:', myEvents.length);
+      console.log('🔄 Transformed Joined Events:', joinedEvents.length);
+      
+      // Combine events and remove duplicates
+      const allEvents = [...myEvents, ...joinedEvents];
+      const uniqueEvents = allEvents.filter((event, index, self) => 
+        index === self.findIndex(e => e._id === event._id)
+      );
+
+      console.log('🔄 Final unique events:', uniqueEvents.length);
+      setEvents(uniqueEvents);
+      setHasMoreEvents(myEventsResponse.pagination?.hasNextPage || joinedEventsResponse.pagination?.hasNextPage || false);
+    } catch (error) {
+      console.error('Failed to fetch events:', error);
+      // Keep existing events if fetch fails
+    } finally {
+      setLoading(false);
+    }
+  }, [lastFetchTime]);
+
+  const refreshUserEvents = useCallback(async () => {
+    // Throttle API calls - only allow one call per 5 seconds
+    const now = Date.now();
+    if (now - lastUserFetchTime < 5000) {
+      console.log('🚫 Throttled: User events refresh called too soon, skipping');
+      return;
+    }
+
+    setCurrentUserPage(1);
+    setLastUserFetchTime(now);
+    
+    try {
+      console.log('🔄 Fetching user events from API...');
+      // Import the API service dynamically to avoid circular dependencies
+      const { apiService } = await import('../services/api');
+      const response = await apiService.getMyEvents({ page: 1, limit: 20 });
+
+      const transformedEvents = (response.events || []).map(transformApiEvent);
+      
+      // Debug: Log user events response
+      console.log('👤 EventContext - User Events Response:');
+      console.log('📊 User Events Response:', JSON.stringify(response, null, 2));
+      console.log('🔄 Transformed User Events:', transformedEvents.length);
+      
+      setUserEvents(transformedEvents);
+      setHasMoreUserEvents(response.pagination?.hasNextPage || false);
+    } catch (error) {
+      console.error('Failed to fetch user events:', error);
+      // Keep existing user events if fetch fails
+    }
+  }, [lastUserFetchTime]);
+
+  const loadMoreEvents = useCallback(async () => {
+    if (loadingMore || !hasMoreEvents) return;
+    
+    setLoadingMore(true);
+    try {
+      const { apiService } = await import('../services/api');
+      const nextPage = currentPage + 1;
+      
+      const [myEventsResponse, joinedEventsResponse] = await Promise.all([
+        apiService.getMyEvents({ page: nextPage, limit: 20 }),
+        apiService.getJoinedEvents({ page: nextPage, limit: 20 })
+      ]);
+
+      const myEvents = (myEventsResponse.events || []).map(transformApiEvent);
+      const joinedEvents = (joinedEventsResponse.events || []).map(transformApiEvent);
+      
+      const newEvents = [...myEvents, ...joinedEvents];
+      const uniqueNewEvents = newEvents.filter((event, index, self) => 
+        index === self.findIndex(e => e._id === event._id)
+      );
+
+      setEvents(prevEvents => {
+        const combined = [...prevEvents, ...uniqueNewEvents];
+        return combined.filter((event, index, self) => 
+          index === self.findIndex(e => e._id === event._id)
+        );
+      });
+      
+      setCurrentPage(nextPage);
+      setHasMoreEvents(myEventsResponse.pagination?.hasNextPage || joinedEventsResponse.pagination?.hasNextPage || false);
+    } catch (error) {
+      console.error('Failed to load more events:', error);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [currentPage, hasMoreEvents, loadingMore]);
+
+  const loadMoreUserEvents = useCallback(async () => {
+    if (loadingMore || !hasMoreUserEvents) return;
+    
+    setLoadingMore(true);
+    try {
+      const { apiService } = await import('../services/api');
+      const nextPage = currentUserPage + 1;
+      
+      const response = await apiService.getMyEvents({ page: nextPage, limit: 20 });
+      const newEvents = (response.events || []).map(transformApiEvent);
+      
+      setUserEvents(prevEvents => [...prevEvents, ...newEvents]);
+      setCurrentUserPage(nextPage);
+      setHasMoreUserEvents(response.pagination?.hasNextPage || false);
+    } catch (error) {
+      console.error('Failed to load more user events:', error);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [currentUserPage, hasMoreUserEvents, loadingMore]);
 
   return (
     <EventContext.Provider value={{ 
       events, 
+      userEvents,
       addEvent, 
       updateEvent, 
       deleteEvent, 
@@ -204,9 +370,16 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
       getEventsByUser,
       getNewEvents,
       refreshEvents,
+      refreshUserEvents,
+      loadMoreEvents,
+      loadMoreUserEvents,
       isNewEvent,
       hasNewEvents,
-      markEventAsSeen
+      markEventAsSeen,
+      hasMoreEvents,
+      hasMoreUserEvents,
+      loading,
+      loadingMore
     }}>
       {children}
     </EventContext.Provider>

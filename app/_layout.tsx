@@ -5,6 +5,7 @@ import { StyleSheet } from 'react-native';
 import { useEffect } from 'react';
 import { EventProvider } from '../contexts/EventContext';
 import { AuthProvider } from '../contexts/AuthContext';
+import { NotificationProvider } from '../contexts/NotificationContext';
 import RootNavigator from '../navigation/RootNavigator';
 import { spotifyService } from '../services/spotify';
 
@@ -17,12 +18,14 @@ export default function RootLayout() {
   return (
     <AuthProvider>
       <EventProvider>
-        <GestureHandlerRootView style={styles.container}>
-          <SafeAreaProvider>
-            <StatusBar style="light" />
-            <RootNavigator />
-          </SafeAreaProvider>
-        </GestureHandlerRootView>
+        <NotificationProvider>
+          <GestureHandlerRootView style={styles.container}>
+            <SafeAreaProvider>
+              <StatusBar style="light" />
+              <RootNavigator />
+            </SafeAreaProvider>
+          </GestureHandlerRootView>
+        </NotificationProvider>
       </EventProvider>
     </AuthProvider>
   );

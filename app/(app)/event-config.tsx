@@ -8,6 +8,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { Event } from '../../types/event';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Platform } from 'react-native';
+import { getPosterUrl, hasValidPoster } from '../../utils/posterUtils';
 
 export default function EventConfig() {
   const { eventId } = useLocalSearchParams<{ eventId: string }>();
@@ -32,7 +33,7 @@ export default function EventConfig() {
       setFormData(event);
       // Parse date and time strings to Date objects
       try {
-        const dateParts = event.date.split(', ');
+        const dateParts = event.startDate.split(', ');
         const month = dateParts[1].split(' ')[0];
         const day = parseInt(dateParts[1].split(' ')[1]);
         const year = parseInt(dateParts[2]);
@@ -51,8 +52,8 @@ export default function EventConfig() {
           <FontAwesome5 name="exclamation-triangle" size={48} color="#ef4444" />
           <Text style={styles.errorTitle}>Event Not Found</Text>
           <Text style={styles.errorText}>The event you're looking for doesn't exist.</Text>
-          <Pressable style={styles.backButton} onPress={() => router.back()}>
-            <Text style={styles.backButtonText}>Go Back</Text>
+          <Pressable style={styles.errorBackButton} onPress={() => router.back()}>
+            <Text style={styles.errorBackButtonText}>Go Back</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -60,7 +61,7 @@ export default function EventConfig() {
   }
 
   // Check if current user is the host
-  const isHost = event.createdBy === user?.id;
+  const isHost = event.organizer === user?.id;
   
   if (!isHost) {
     return (
@@ -69,8 +70,8 @@ export default function EventConfig() {
           <FontAwesome5 name="lock" size={48} color="#f59e0b" />
           <Text style={styles.errorTitle}>Access Denied</Text>
           <Text style={styles.errorText}>Only the event host can modify this event.</Text>
-          <Pressable style={styles.backButton} onPress={() => router.back()}>
-            <Text style={styles.backButtonText}>Go Back</Text>
+          <Pressable style={styles.errorBackButton} onPress={() => router.back()}>
+            <Text style={styles.errorBackButtonText}>Go Back</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -243,7 +244,9 @@ export default function EventConfig() {
         {/* Event Cover Image */}
         <View style={styles.imageSection}>
           <Image
-            source={{ uri: event.coverImage }}
+            source={{ 
+              uri: getPosterUrl(event.poster) || ''
+            }}
             style={styles.coverImage}
             resizeMode="cover"
           />
@@ -261,7 +264,7 @@ export default function EventConfig() {
           {renderEditableField('Event Title', event.title, 'title', 'Enter event title')}
 
           {/* Date */}
-          {renderDateField('Date', event.date, () => setShowDatePicker(true))}
+                      {renderDateField('Date', event.startDate, () => setShowDatePicker(true))}
 
           {/* Time */}
           <View style={styles.inputGroup}>
@@ -300,7 +303,31 @@ export default function EventConfig() {
           </View>
 
           {/* Location */}
-          {renderEditableField('Location', event.location, 'location', 'Enter location')}
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Location</Text>
+            {isEditing ? (
+              <TextInput
+                style={styles.input}
+                value={formData.location?.name || formData.location?.address || ''}
+                onChangeText={(text) => setFormData(prev => ({ 
+                  ...prev, 
+                  location: { 
+                    name: text,
+                    address: text,
+                    coordinates: prev.location?.coordinates || { lat: 0, lon: 0 }
+                  } 
+                }))}
+                placeholder="Enter location"
+                placeholderTextColor="#71717a"
+              />
+            ) : (
+              <View style={styles.readOnlyField}>
+                <Text style={styles.readOnlyText}>
+                  {event.location?.name || event.location?.address || 'Not set'}
+                </Text>
+              </View>
+            )}
+          </View>
 
           {/* Description */}
           {renderEditableField(
@@ -312,7 +339,7 @@ export default function EventConfig() {
           )}
 
           {/* Dress Code */}
-          {renderEditableField('Dress Code', event.dressCode, 'dressCode', 'Enter dress code')}
+          {renderEditableField('Dress Code', event.dressCode || '', 'dressCode', 'Enter dress code')}
 
           {/* Event Settings */}
           <View style={styles.section}>
@@ -637,14 +664,14 @@ const styles = StyleSheet.create({
     color: '#71717a',
     textAlign: 'center',
   },
-  backButton: {
+  errorBackButton: {
     backgroundColor: '#3b82f6',
     paddingHorizontal: 24,
     paddingVertical: 12,
     borderRadius: 8,
     marginTop: 8,
   },
-  backButtonText: {
+  errorBackButtonText: {
     color: '#ffffff',
     fontSize: 16,
     fontWeight: '600',

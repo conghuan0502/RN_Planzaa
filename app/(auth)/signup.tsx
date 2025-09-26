@@ -1,88 +1,428 @@
-import { Link, router } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { StyleSheet, Text, View, TextInput, Pressable, Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
+import React, { useState, useCallback } from 'react';
+import { 
+  View, 
+  Text, 
+  ScrollView, 
+  TouchableOpacity, 
+  KeyboardAvoidingView, 
+  Platform, 
+  Alert,
+  ActivityIndicator,
+  TextInput
+} from 'react-native';
+import { FontAwesome5 } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { TouchableOpacity } from 'react-native-gesture-handler';
+import { router } from 'expo-router';
 import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import { useAuth } from '../../contexts/AuthContext';
+import { authStyles } from '../../styles/auth';
 
+// Form data interface
 interface SignUpFormData {
   name: string;
   email: string;
   phoneNumber: string;
-  birthDate: string; // formatted for display (YYYY-MM-DD)
+  birthDate: string;
   password: string;
   confirmPassword: string;
 }
 
-interface FieldErrors {
-  name?: string;
-  email?: string;
-  phoneNumber?: string;
-  birthDate?: string;
-  password?: string;
-  confirmPassword?: string;
+// Step component interfaces
+interface StepProps {
+  formData: SignUpFormData;
+  onUpdate: (updates: Partial<SignUpFormData>) => void;
+  onNext: () => void;
+  onBack: () => void;
+  errors: Record<string, string>;
+  isLoading: boolean;
 }
 
-function formatDateISO(date: Date): string {
+// Helper function to format date
+const formatDateISO = (date: Date): string => {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
-}
+};
 
-function validateName(name: string): { isValid: boolean; error: string } {
-  if (!name.trim()) return { isValid: false, error: 'Name is required' };
-  // Letters with spaces, apostrophes, and hyphens. At least 2 characters
-  const nameRegex = /^[A-Za-zÀ-ÖØ-öø-ÿ](?:[A-Za-zÀ-ÖØ-öø-ÿ\s'\-]){1,}$/;
-  if (!nameRegex.test(name.trim())) {
-    return { isValid: false, error: 'Please enter a valid full name' };
+// Validation functions
+const validateName = (name: string): string => {
+  if (!name.trim()) return 'Name is required';
+  if (name.length < 2) return 'Name must be at least 2 characters';
+  if (name.length > 50) return 'Name must be less than 50 characters';
+  if (!/^[A-Za-zÀ-ÖØ-öø-ÿ\s'\-]+$/.test(name.trim())) {
+    return 'Name can only contain letters, spaces, apostrophes, and hyphens';
   }
-  return { isValid: true, error: '' };
-}
+  return '';
+};
 
-function validateEmail(email: string): { isValid: boolean; error: string } {
+const validateEmail = (email: string): string => {
+  if (!email) return 'Email is required';
   const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-  if (!email) return { isValid: false, error: 'Email is required' };
-  if (!emailRegex.test(email)) return { isValid: false, error: 'Please enter a valid email address' };
-  return { isValid: true, error: '' };
-}
+  if (!emailRegex.test(email)) return 'Please enter a valid email address';
+  return '';
+};
 
-function validatePhone(phone: string): { isValid: boolean; error: string } {
-  if (!phone.trim()) return { isValid: false, error: 'Phone number is required' };
-  // Strip non-digits and validate 10-15 digits
+const validatePhone = (phone: string): string => {
+  if (!phone.trim()) return 'Phone number is required';
   const digits = phone.replace(/\D/g, '');
-  if (!/^\d{10,15}$/.test(digits)) {
-    return { isValid: false, error: 'Enter a valid phone number (10-15 digits)' };
+  if (digits.length < 10) return 'Phone number must be at least 10 digits';
+  if (digits.length > 15) return 'Phone number must be less than 15 digits';
+  if (!/^\d+$/.test(digits)) return 'Phone number can only contain digits';
+  return '';
+};
+
+const validatePassword = (password: string): string => {
+  if (!password) return 'Password is required';
+  if (password.length < 8) return 'Password must be at least 8 characters';
+  if (password.length > 16) return 'Password must be no more than 16 characters';
+  if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=[\]{};':"\\|,.<>\/?])/.test(password)) {
+    return 'Password must include uppercase, lowercase, number, and special character';
   }
-  return { isValid: true, error: '' };
-}
+  return '';
+};
 
-function validateBirthDate(birthDate: string): { isValid: boolean; error: string } {
-  if (!birthDate) return { isValid: false, error: 'Birth date is required' };
-  // YYYY-MM-DD basic check
-  const dateRegex = /^(\d{4})-(\d{2})-(\d{2})$/;
-  const match = birthDate.match(dateRegex);
-  if (!match) return { isValid: false, error: 'Use a valid date' };
-  const date = new Date(birthDate);
-  if (Number.isNaN(date.getTime())) return { isValid: false, error: 'Use a valid date' };
-  const now = new Date();
-  if (date > now) return { isValid: false, error: 'Birth date cannot be in the future' };
-  return { isValid: true, error: '' };
-}
+const validateConfirmPassword = (password: string, confirmPassword: string): string => {
+  if (!confirmPassword) return 'Please confirm your password';
+  if (password !== confirmPassword) return "Passwords don't match";
+  return '';
+};
 
-function validatePassword(password: string): { isValid: boolean; error: string } {
-  // 8-16 chars, at least one uppercase, lowercase, number, special
-  const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=[\]{};':"\\|,.<>\/?]).{8,16}$/;
-  if (!password) return { isValid: false, error: 'Password is required' };
-  if (password.length < 8) return { isValid: false, error: 'Password must be at least 8 characters' };
-  if (password.length > 16) return { isValid: false, error: 'Password must be no more than 16 characters' };
-  if (!passwordRegex.test(password)) {
-    return { isValid: false, error: 'Must include uppercase, lowercase, number, and special character' };
+const validateBirthDate = (birthDate: string): string => {
+  if (!birthDate) return 'Birth date is required';
+  const birthDateObj = new Date(birthDate);
+  const today = new Date();
+  const age = today.getFullYear() - birthDateObj.getFullYear();
+  const monthDiff = today.getMonth() - birthDateObj.getMonth();
+  if (age < 13 || (age === 13 && monthDiff < 0) || (age === 13 && monthDiff === 0 && today.getDate() < birthDateObj.getDate())) {
+    return 'You must be at least 13 years old';
   }
-  return { isValid: true, error: '' };
+  return '';
+};
+
+// Step 1: Personal Information
+function PersonalInfoStep({ formData, onUpdate, onNext, errors, isLoading }: StepProps) {
+  const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
+
+  const validateAndNext = useCallback(() => {
+    const nameError = validateName(formData.name);
+    const emailError = validateEmail(formData.email);
+    const phoneError = validatePhone(formData.phoneNumber);
+
+    const newErrors = {
+      name: nameError,
+      email: emailError,
+      phoneNumber: phoneError,
+    };
+
+    setLocalErrors(newErrors);
+
+    if (!nameError && !emailError && !phoneError) {
+      onNext();
+    }
+  }, [formData, onNext]);
+
+  const allErrors = { ...errors, ...localErrors };
+
+  return (
+    <View style={authStyles.stepContainer}>
+      <Text style={authStyles.stepTitle}>Personal Information</Text>
+      <Text style={authStyles.stepSubtitle}>Tell us about yourself</Text>
+
+      <View style={authStyles.inputGroup}>
+        <Text style={authStyles.inputLabel}>Full Name</Text>
+        <TextInput
+          style={[authStyles.input, allErrors.name && authStyles.inputError]}
+          placeholder="Enter your full name"
+          placeholderTextColor="#71717a"
+          value={formData.name}
+          onChangeText={(text) => onUpdate({ name: text })}
+          autoCapitalize="words"
+          autoComplete="name"
+          editable={!isLoading}
+        />
+        {allErrors.name && <Text style={authStyles.errorText}>{allErrors.name}</Text>}
+      </View>
+
+      <View style={authStyles.inputGroup}>
+        <Text style={authStyles.inputLabel}>Email Address</Text>
+        <TextInput
+          style={[authStyles.input, allErrors.email && authStyles.inputError]}
+          placeholder="Enter your email"
+          placeholderTextColor="#71717a"
+          value={formData.email}
+          onChangeText={(text) => onUpdate({ email: text })}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoComplete="email"
+          editable={!isLoading}
+        />
+        {allErrors.email && <Text style={authStyles.errorText}>{allErrors.email}</Text>}
+      </View>
+
+      <View style={authStyles.inputGroup}>
+        <Text style={authStyles.inputLabel}>Phone Number</Text>
+        <TextInput
+          style={[authStyles.input, allErrors.phoneNumber && authStyles.inputError]}
+          placeholder="Enter your phone number"
+          placeholderTextColor="#71717a"
+          value={formData.phoneNumber}
+          onChangeText={(text) => onUpdate({ phoneNumber: text.replace(/\D/g, '') })}
+          keyboardType="phone-pad"
+          autoComplete="tel"
+          editable={!isLoading}
+        />
+        {allErrors.phoneNumber && <Text style={authStyles.errorText}>{allErrors.phoneNumber}</Text>}
+      </View>
+
+      <TouchableOpacity
+        style={[authStyles.nextButton, isLoading && authStyles.buttonDisabled]}
+        onPress={validateAndNext}
+        disabled={isLoading}
+      >
+        <Text style={authStyles.nextButtonText}>Next</Text>
+      </TouchableOpacity>
+    </View>
+  );
 }
 
+// Step 2: Account Security
+function AccountSecurityStep({ formData, onUpdate, onNext, onBack, errors, isLoading }: StepProps) {
+  const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
+  const [isPasswordVisible, setIsPasswordVisible] = useState(false);
+  const [isConfirmVisible, setIsConfirmVisible] = useState(false);
+
+  const validateAndNext = useCallback(() => {
+    const passwordError = validatePassword(formData.password);
+    const confirmPasswordError = validateConfirmPassword(formData.password, formData.confirmPassword);
+
+    const newErrors = {
+      password: passwordError,
+      confirmPassword: confirmPasswordError,
+    };
+
+    setLocalErrors(newErrors);
+
+    if (!passwordError && !confirmPasswordError) {
+      onNext();
+    }
+  }, [formData, onNext]);
+
+  const allErrors = { ...errors, ...localErrors };
+
+  return (
+    <View style={authStyles.stepContainer}>
+      <Text style={authStyles.stepTitle}>Account Security</Text>
+      <Text style={authStyles.stepSubtitle}>Create a strong password</Text>
+
+      <View style={authStyles.inputGroup}>
+        <Text style={authStyles.inputLabel}>Password</Text>
+        <View style={authStyles.inputWrapper}>
+          <TextInput
+            style={[authStyles.input, authStyles.inputWithToggle, allErrors.password && authStyles.inputError]}
+            placeholder="Create a password"
+            placeholderTextColor="#71717a"
+            value={formData.password}
+            onChangeText={(text) => onUpdate({ password: text })}
+            secureTextEntry={!isPasswordVisible}
+            autoCapitalize="none"
+            autoComplete="password-new"
+            editable={!isLoading}
+          />
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={isPasswordVisible ? 'Hide password' : 'Show password'}
+            onPress={() => setIsPasswordVisible((v) => !v)}
+            style={authStyles.inputToggle}
+          >
+            <FontAwesome5
+              name={isPasswordVisible ? 'eye-slash' : 'eye'}
+              size={18}
+              color="#9ca3af"
+            />
+          </TouchableOpacity>
+        </View>
+        {allErrors.password && <Text style={authStyles.errorText}>{allErrors.password}</Text>}
+        
+        <View style={authStyles.passwordRequirements}>
+          <Text style={authStyles.requirementTitle}>Password requirements:</Text>
+          <Text style={[authStyles.requirement, formData.password.length >= 8 && authStyles.requirementMet]}>
+            • At least 8 characters
+          </Text>
+          <Text style={[authStyles.requirement, /[A-Z]/.test(formData.password) && authStyles.requirementMet]}>
+            • One uppercase letter
+          </Text>
+          <Text style={[authStyles.requirement, /[a-z]/.test(formData.password) && authStyles.requirementMet]}>
+            • One lowercase letter
+          </Text>
+          <Text style={[authStyles.requirement, /\d/.test(formData.password) && authStyles.requirementMet]}>
+            • One number
+          </Text>
+          <Text style={[authStyles.requirement, /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>\/?]/.test(formData.password) && authStyles.requirementMet]}>
+            • One special character
+          </Text>
+        </View>
+      </View>
+
+      <View style={authStyles.inputGroup}>
+        <Text style={authStyles.inputLabel}>Confirm Password</Text>
+        <View style={authStyles.inputWrapper}>
+          <TextInput
+            style={[authStyles.input, authStyles.inputWithToggle, allErrors.confirmPassword && authStyles.inputError]}
+            placeholder="Confirm your password"
+            placeholderTextColor="#71717a"
+            value={formData.confirmPassword}
+            onChangeText={(text) => onUpdate({ confirmPassword: text })}
+            secureTextEntry={!isConfirmVisible}
+            autoCapitalize="none"
+            autoComplete="password-new"
+            editable={!isLoading}
+          />
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={isConfirmVisible ? 'Hide password' : 'Show password'}
+            onPress={() => setIsConfirmVisible((v) => !v)}
+            style={authStyles.inputToggle}
+          >
+            <FontAwesome5
+              name={isConfirmVisible ? 'eye-slash' : 'eye'}
+              size={18}
+              color="#9ca3af"
+            />
+          </TouchableOpacity>
+        </View>
+        {allErrors.confirmPassword && <Text style={authStyles.errorText}>{allErrors.confirmPassword}</Text>}
+      </View>
+
+      <View style={authStyles.buttonGroup}>
+        <TouchableOpacity
+          style={[authStyles.stepBackButton, isLoading && authStyles.buttonDisabled]}
+          onPress={onBack}
+          disabled={isLoading}
+        >
+          <Text style={authStyles.backButtonText}>Back</Text>
+        </TouchableOpacity>
+        
+        <TouchableOpacity
+          style={[authStyles.nextButton, isLoading && authStyles.buttonDisabled]}
+          onPress={validateAndNext}
+          disabled={isLoading}
+        >
+          <Text style={authStyles.nextButtonText}>Next</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
+// Step 3: Birth Date
+function BirthDateStep({ formData, onUpdate, onBack, errors, isLoading }: StepProps) {
+  const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
+  const [isDatePickerVisible, setIsDatePickerVisible] = useState(false);
+  const { signUp } = useAuth();
+
+  const handleDateChange = useCallback((event: DateTimePickerEvent, selectedDate?: Date) => {
+    if (Platform.OS === 'android') {
+      setIsDatePickerVisible(false);
+    }
+    
+    if (event.type === 'dismissed') {
+      setIsDatePickerVisible(false);
+      return;
+    }
+    
+    if (selectedDate) {
+      const formattedDate = formatDateISO(selectedDate);
+      onUpdate({ birthDate: formattedDate });
+      // Clear error when user selects a date
+      setLocalErrors(prev => ({ ...prev, birthDate: '' }));
+    }
+  }, [onUpdate]);
+
+  const validateAndSubmit = useCallback(async () => {
+    const birthDateError = validateBirthDate(formData.birthDate);
+
+    if (birthDateError) {
+      setLocalErrors({ birthDate: birthDateError });
+      return;
+    }
+
+    setLocalErrors({});
+
+    try {
+      await signUp(
+        formData.email, 
+        formData.password, 
+        formData.name, 
+        formData.birthDate, 
+        formData.phoneNumber
+      );
+      
+      router.replace('/(tabs)');
+    } catch (error) {
+      Alert.alert('Sign-up Failed', (error as Error).message || 'An unexpected error occurred. Please try again.');
+    }
+  }, [formData, signUp]);
+
+  const allErrors = { ...errors, ...localErrors };
+
+  return (
+    <View style={authStyles.stepContainer}>
+      <Text style={authStyles.stepTitle}>Birth Date</Text>
+      <Text style={authStyles.stepSubtitle}>We need this for age verification</Text>
+
+      <View style={authStyles.inputGroup}>
+        <Text style={authStyles.inputLabel}>Date of Birth</Text>
+        <TouchableOpacity
+          style={[authStyles.dateInput, allErrors.birthDate && authStyles.inputError]}
+          onPress={() => setIsDatePickerVisible(true)}
+          disabled={isLoading}
+        >
+          <Text style={[authStyles.dateText, !formData.birthDate && authStyles.placeholderText]}>
+            {formData.birthDate ? new Date(formData.birthDate).toLocaleDateString() : 'Select your birth date'}
+          </Text>
+        </TouchableOpacity>
+        {allErrors.birthDate && <Text style={authStyles.errorText}>{allErrors.birthDate}</Text>}
+        
+        {isDatePickerVisible && (
+          <DateTimePicker
+            value={formData.birthDate ? new Date(formData.birthDate) : new Date()}
+            mode="date"
+            display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+            maximumDate={new Date()}
+            onChange={handleDateChange}
+          />
+        )}
+      </View>
+
+      <View style={authStyles.buttonGroup}>
+        <TouchableOpacity
+          style={[authStyles.stepBackButton, isLoading && authStyles.buttonDisabled]}
+          onPress={onBack}
+          disabled={isLoading}
+        >
+          <Text style={authStyles.backButtonText}>Back</Text>
+        </TouchableOpacity>
+        
+        <TouchableOpacity
+          style={[authStyles.submitButton, isLoading && authStyles.buttonDisabled]}
+          onPress={validateAndSubmit}
+          disabled={isLoading}
+        >
+          {isLoading ? (
+            <ActivityIndicator color="#ffffff" size="small" />
+          ) : (
+            <Text style={authStyles.submitButtonText}>Create Account</Text>
+          )}
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
+// Main SignUp Component
 export default function SignUp() {
+  const [currentStep, setCurrentStep] = useState(1);
   const [formData, setFormData] = useState<SignUpFormData>({
     name: '',
     email: '',
@@ -91,349 +431,87 @@ export default function SignUp() {
     password: '',
     confirmPassword: '',
   });
-  const [errors, setErrors] = useState<FieldErrors>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(false);
-  const [isDatePickerVisible, setIsDatePickerVisible] = useState(false);
-  const maximumBirthDate = useMemo(() => new Date(), []);
 
-  const handleSignUp = async () => {
-    // Validate all fields before submit
-    const nameVal = validateName(formData.name);
-    const emailVal = validateEmail(formData.email);
-    const phoneVal = validatePhone(formData.phoneNumber);
-    const birthVal = validateBirthDate(formData.birthDate);
-    const passVal = validatePassword(formData.password);
-    const confirmVal = formData.confirmPassword
-      ? formData.confirmPassword === formData.password
-        ? { isValid: true, error: '' }
-        : { isValid: false, error: 'Passwords do not match' }
-      : { isValid: false, error: 'Please confirm your password' };
+  const handleUpdate = useCallback((updates: Partial<SignUpFormData>) => {
+    setFormData(prev => ({ ...prev, ...updates }));
+    // Clear errors for updated fields
+    const newErrors = { ...errors };
+    Object.keys(updates).forEach(key => {
+      delete newErrors[key];
+    });
+    setErrors(newErrors);
+  }, [errors]);
 
-    const nextErrors: FieldErrors = {
-      name: nameVal.error,
-      email: emailVal.error,
-      phoneNumber: phoneVal.error,
-      birthDate: birthVal.error,
-      password: passVal.error,
-      confirmPassword: confirmVal.error,
+  const handleNext = useCallback(() => {
+    setCurrentStep(prev => Math.min(prev + 1, 3));
+  }, []);
+
+  const handleBack = useCallback(() => {
+    setCurrentStep(prev => Math.max(prev - 1, 1));
+  }, []);
+
+  const renderStep = () => {
+    const stepProps = {
+      formData,
+      onUpdate: handleUpdate,
+      onNext: handleNext,
+      onBack: handleBack,
+      errors,
+      isLoading,
     };
-    setErrors(nextErrors);
-    const hasAnyError = Object.values(nextErrors).some(Boolean);
-    if (hasAnyError) return;
 
-    try {
-      setIsLoading(true);
-      // TODO: Implement actual signup logic here
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      // Navigate to the tabs home screen after successful signup
-      router.replace('/(tabs)');
-    } catch (error) {
-      console.error('Sign up error:', error);
-      // TODO: Show error message to user
-    } finally {
-      setIsLoading(false);
+    switch (currentStep) {
+      case 1:
+        return <PersonalInfoStep {...stepProps} />;
+      case 2:
+        return <AccountSecurityStep {...stepProps} />;
+      case 3:
+        return <BirthDateStep {...stepProps} />;
+      default:
+        return <PersonalInfoStep {...stepProps} />;
     }
-  };
-
-  const handleBack = () => {
-    router.back();
-  };
-
-  const handleDateChange = (event: DateTimePickerEvent, selected?: Date) => {
-    if (Platform.OS === 'android') setIsDatePickerVisible(false);
-    if (event.type === 'dismissed') return;
-    if (selected) {
-      const formatted = formatDateISO(selected);
-      setFormData(prev => ({ ...prev, birthDate: formatted }));
-      const validation = validateBirthDate(formatted);
-      setErrors(prev => ({ ...prev, birthDate: validation.error }));
-    }
-  };
-
-  const handleNameChange = (text: string) => {
-    setFormData(prev => ({ ...prev, name: text }));
-    const validation = validateName(text);
-    setErrors(prev => ({ ...prev, name: validation.error }));
-  };
-
-  const handleEmailChange = (text: string) => {
-    setFormData(prev => ({ ...prev, email: text }));
-    const validation = validateEmail(text);
-    setErrors(prev => ({ ...prev, email: validation.error }));
-  };
-
-  const handlePhoneChange = (text: string) => {
-    setFormData(prev => ({ ...prev, phoneNumber: text }));
-    const validation = validatePhone(text);
-    setErrors(prev => ({ ...prev, phoneNumber: validation.error }));
-  };
-
-  const handlePasswordChange = (text: string) => {
-    setFormData(prev => ({ ...prev, password: text }));
-    const validation = validatePassword(text);
-    setErrors(prev => ({ ...prev, password: validation.error }));
-    // Also re-validate confirm password on password change
-    const confirmValidation = formData.confirmPassword
-      ? text === formData.confirmPassword
-        ? ''
-        : 'Passwords do not match'
-      : '';
-    setErrors(prev => ({ ...prev, confirmPassword: confirmValidation }));
-  };
-
-  const handleConfirmPasswordChange = (text: string) => {
-    setFormData(prev => ({ ...prev, confirmPassword: text }));
-    const validation = text
-      ? text === formData.password
-        ? ''
-        : 'Passwords do not match'
-      : 'Please confirm your password';
-    setErrors(prev => ({ ...prev, confirmPassword: validation }));
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={authStyles.container}>
       <KeyboardAvoidingView 
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.keyboardAvoid}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={authStyles.keyboardAvoid}
       >
+        <View style={authStyles.header}>
+          <TouchableOpacity onPress={() => router.back()} style={authStyles.backButton}>
+            <Text style={authStyles.backIcon}>✕</Text>
+          </TouchableOpacity>
+          <Text style={authStyles.title}>Create Account</Text>
+        </View>
+
+        <View style={authStyles.progressContainer}>
+          <View style={authStyles.progressBar}>
+            <View style={[authStyles.progressFill, { width: `${(currentStep / 3) * 100}%` }]} />
+          </View>
+          <Text style={authStyles.progressText}>Step {currentStep} of 3</Text>
+        </View>
+
         <ScrollView 
-          contentContainerStyle={styles.scrollContent}
+          style={authStyles.scrollView}
+          contentContainerStyle={authStyles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.content}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={handleBack} style={styles.backButton}>
-            <Text style={styles.backIcon}>✕</Text>
-          </TouchableOpacity>
-          <Text style={styles.title}>Sign Up</Text>
-        </View>
-
-        <View style={styles.form}>
-          <View>
-            <TextInput
-            style={[styles.input, errors.name ? styles.inputError : null]}
-            placeholder="Name"
-            placeholderTextColor="#71717a"
-            value={formData.name}
-            onChangeText={handleNameChange}
-            autoCapitalize="words"
-            autoComplete="name"
-            editable={!isLoading}
-            />
-            {errors.name ? <Text style={styles.errorText}>{errors.name}</Text> : null}
-          </View>
-
-          <View>
-            <TextInput
-            style={[styles.input, errors.email ? styles.inputError : null]}
-            placeholder="Email"
-            placeholderTextColor="#71717a"
-            value={formData.email}
-            onChangeText={handleEmailChange}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoComplete="email"
-            editable={!isLoading}
-            />
-            {errors.email ? <Text style={styles.errorText}>{errors.email}</Text> : null}
-          </View>
-
-          <View>
-            <TextInput
-            style={[styles.input, errors.phoneNumber ? styles.inputError : null]}
-            placeholder="Phone Number"
-            placeholderTextColor="#71717a"
-            value={formData.phoneNumber}
-            onChangeText={handlePhoneChange}
-            keyboardType="phone-pad"
-            autoComplete="tel"
-            editable={!isLoading}
-            />
-            {errors.phoneNumber ? <Text style={styles.errorText}>{errors.phoneNumber}</Text> : null}
-          </View>
-
-          <View>
-            <Pressable
-              style={[styles.input, styles.dateInput, errors.birthDate ? styles.inputError : null]}
-              onPress={() => setIsDatePickerVisible(true)}
-              disabled={isLoading}
-              accessibilityRole="button"
-              accessibilityLabel="Select birth date"
-            >
-              <Text style={[styles.dateText, !formData.birthDate ? styles.datePlaceholder : null]}>
-                {formData.birthDate || 'Birth Date'}
-              </Text>
-            </Pressable>
-            {isDatePickerVisible ? (
-              <DateTimePicker
-                value={formData.birthDate ? new Date(formData.birthDate) : new Date()}
-                mode="date"
-                maximumDate={maximumBirthDate}
-                display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                onChange={handleDateChange}
-              />
-            ) : null}
-            {errors.birthDate ? <Text style={styles.errorText}>{errors.birthDate}</Text> : null}
-          </View>
-
-          <View>
-            <TextInput
-            style={[styles.input, errors.password ? styles.inputError : null]}
-            placeholder="Password"
-            placeholderTextColor="#71717a"
-            value={formData.password}
-            onChangeText={handlePasswordChange}
-            secureTextEntry
-            autoCapitalize="none"
-            autoComplete="password-new"
-            editable={!isLoading}
-            />
-            {errors.password ? <Text style={styles.errorText}>{errors.password}</Text> : null}
-          </View>
-
-          <View>
-            <TextInput
-            style={[styles.input, errors.confirmPassword ? styles.inputError : null]}
-            placeholder="Confirm Password"
-            placeholderTextColor="#71717a"
-            value={formData.confirmPassword}
-            onChangeText={handleConfirmPasswordChange}
-            secureTextEntry
-            autoCapitalize="none"
-            autoComplete="password-new"
-            editable={!isLoading}
-            />
-            {errors.confirmPassword ? (
-              <Text style={styles.errorText}>{errors.confirmPassword}</Text>
-            ) : null}
-          </View>
-
-          <Pressable 
-            style={[styles.signUpButton, isLoading && styles.signUpButtonDisabled]} 
-            onPress={handleSignUp}
-            disabled={isLoading}
-          >
-            <Text style={styles.signUpButtonText}>
-              {isLoading ? 'Signing up...' : 'Sign Up'}
-            </Text>
-          </Pressable>
-
-          <View style={styles.loginPrompt}>
-            <Text style={styles.loginText}>Already have an account? </Text>
-            <Link href="/(auth)/login" asChild>
-              <Pressable>
-                <Text style={styles.loginLink}>Sign in</Text>
-              </Pressable>
-            </Link>
-          </View>
-        </View>
-        </View>
+          {renderStep()}
         </ScrollView>
+
+        <View style={authStyles.footer}>
+          <Text style={authStyles.footerText}>Already have an account? </Text>
+          <TouchableOpacity onPress={() => router.push('/(auth)/login')}>
+            <Text style={authStyles.footerLink}>Sign in</Text>
+          </TouchableOpacity>
+        </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#18181b',
-  },
-  keyboardAvoid: {
-    flex: 1,
-  },
-  scrollContent: {
-    flexGrow: 1,
-  },
-  content: {
-    flex: 1,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 32,
-  },
-  backButton: {
-    position: 'absolute',
-    left: 0,
-    zIndex: 1,
-    padding: 8,
-  },
-  backIcon: {
-    color: '#ffffff',
-    fontSize: 20,
-  },
-  title: {
-    flex: 1,
-    fontSize: 20,
-    fontWeight: '600',
-    color: '#ffffff',
-    textAlign: 'center',
-  },
-  form: {
-    gap: 16,
-  },
-  input: {
-    backgroundColor: '#27272a',
-    borderRadius: 12,
-    padding: 16,
-    fontSize: 16,
-    color: '#ffffff',
-  },
-  inputError: {
-    borderWidth: 1,
-    borderColor: '#ef4444',
-  },
-  errorText: {
-    color: '#ef4444',
-    fontSize: 12,
-    marginTop: 4,
-    marginLeft: 4,
-  },
-  dateInput: {
-    justifyContent: 'center',
-  },
-  dateText: {
-    color: '#ffffff',
-    fontSize: 16,
-  },
-  datePlaceholder: {
-    color: '#71717a',
-  },
-  signUpButton: {
-    backgroundColor: '#f8fafc',
-    borderRadius: 12,
-    padding: 16,
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  signUpButtonText: {
-    color: '#18181b',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  signUpButtonDisabled: {
-    opacity: 0.7,
-  },
-  loginPrompt: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 16,
-  },
-  loginText: {
-    color: '#71717a',
-    fontSize: 14,
-  },
-  loginLink: {
-    color: '#ffffff',
-    fontSize: 14,
-    fontWeight: '500',
-  },
-}); 
+ 

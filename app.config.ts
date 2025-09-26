@@ -27,14 +27,17 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
           CFBundleURLSchemes: ['planzaa', 'exp']
         }
       ]
-    }
+    },
+
   },
   android: {
+    edgeToEdgeEnabled: true,
     adaptiveIcon: {
       foregroundImage: './assets/images/adaptive-icon.png',
       backgroundColor: '#ffffff'
     },
     package: 'com.planzaa.app',
+
     intentFilters: [
       {
         action: 'VIEW',
@@ -63,9 +66,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       {
         fonts: ['./assets/fonts/SpaceMono-Regular.ttf']
       }
-    ]
-  ],
-  experiments: {
+    ],
+
+      ],
+    experiments: {
     typedRoutes: true,
     tsconfigPaths: true
   },
@@ -73,6 +77,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     clerkPublishableKey: process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY ?? '',
     eas: {
       projectId: process.env.EXPO_PUBLIC_EAS_PROJECT_ID ?? ''
-    }
+    },
+    apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? 'http://192.168.2.113:3000/api'
   }
 }); 

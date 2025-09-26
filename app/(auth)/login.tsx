@@ -1,242 +1,226 @@
-import { Link, router } from 'expo-router';
-import { useState } from 'react';
-import { StyleSheet, Text, View, TextInput, Pressable } from 'react-native';
+import { useState, useCallback } from 'react';
+import { 
+  View, 
+  Text, 
+  ScrollView, 
+  TouchableOpacity, 
+  KeyboardAvoidingView, 
+  Platform, 
+  Alert,
+  ActivityIndicator,
+  TextInput
+} from 'react-native';
+import { FontAwesome5 } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
+import { useAuth } from '../../hooks/useAuth';
+import { authStyles } from '../../styles/auth';
 
-const validateEmail = (email: string): { isValid: boolean; error: string } => {
-  // Email must have username, @ symbol, domain, and valid TLD
+interface LoginFormData {
+  email: string;
+  password: string;
+}
+
+// Validation functions
+const validateEmail = (email: string): string => {
+  if (!email) return 'Email is required';
   const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-  
-  if (!email) {
-    return { isValid: false, error: 'Email is required' };
-  }
-  
-  if (!emailRegex.test(email)) {
-    return {
-      isValid: false,
-      error: 'Please enter a valid email address'
-    };
-  }
-  
-  return { isValid: true, error: '' };
+  if (!emailRegex.test(email)) return 'Please enter a valid email address';
+  return '';
 };
 
-const validatePassword = (password: string): { isValid: boolean; error: string } => {
-  // Password must be 8-16 characters, with at least one uppercase, lowercase, number, and special character
-  const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]).{8,16}$/;
-  
-  if (!password) {
-    return { isValid: false, error: 'Password is required' };
-  }
-  
-  if (password.length < 8) {
-    return { isValid: false, error: 'Password must be at least 8 characters' };
-  }
-  
-  if (password.length > 16) {
-    return { isValid: false, error: 'Password must be no more than 16 characters' };
-  }
-  
-  if (!passwordRegex.test(password)) {
-    return {
-      isValid: false,
-      error: 'Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character'
-    };
-  }
-  
-  return { isValid: true, error: '' };
+const validatePassword = (password: string): string => {
+  if (!password) return 'Password is required';
+  return '';
 };
 
-export default function LogIn() {
-  const [email, setEmail] = useState('');
-  const [emailError, setEmailError] = useState('');
-  const [password, setPassword] = useState('');
-  const [passwordError, setPasswordError] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+export default function Login() {
+  const [formData, setFormData] = useState<LoginFormData>({
+    email: '',
+    password: '',
+  });
+  const [isPasswordVisible, setIsPasswordVisible] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const { signIn, isLoading, error } = useAuth();
 
-  const handleEmailChange = (text: string) => {
-    setEmail(text);
-    const validation = validateEmail(text);
-    setEmailError(validation.error);
-  };
+  const handleUpdate = useCallback((updates: Partial<LoginFormData>) => {
+    setFormData(prev => ({ ...prev, ...updates }));
+    // Clear errors for updated fields
+    const newErrors = { ...errors };
+    Object.keys(updates).forEach(key => {
+      delete newErrors[key];
+    });
+    setErrors(newErrors);
+  }, [errors]);
 
-  const handlePasswordChange = (text: string) => {
-    setPassword(text);
-    const validation = validatePassword(text);
-    setPasswordError(validation.error);
-  };
+  const validateForm = useCallback((): boolean => {
+    const emailError = validateEmail(formData.email);
+    const passwordError = validatePassword(formData.password);
 
-  const handleLogin = async () => {
-    const emailValidation = validateEmail(email);
-    const passwordValidation = validatePassword(password);
+    const newErrors = {
+      email: emailError,
+      password: passwordError,
+    };
 
-    setEmailError(emailValidation.error);
-    setPasswordError(passwordValidation.error);
+    setErrors(newErrors);
+    return !emailError && !passwordError;
+  }, [formData]);
 
-    if (!emailValidation.isValid || !passwordValidation.isValid) {
+  const handleSignIn = useCallback(async () => {
+    if (!validateForm()) {
       return;
     }
 
     try {
-      setIsLoading(true);
-      // TODO: Implement actual authentication logic here
-      // For now, we'll simulate a brief loading state
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      // Navigate to the tabs home screen after successful login
-      router.replace("/(tabs)");
+      await signIn({
+        email: formData.email,
+        password: formData.password,
+      });
     } catch (error) {
+      // Error is already handled by the useAuth hook
       console.error('Login error:', error);
-      // Handle login error here
-    } finally {
-      setIsLoading(false);
     }
-  };
+  }, [formData, signIn, validateForm]);
+
+  const handleForgotPassword = useCallback(() => {
+    router.push('/(auth)/forgot-password');
+  }, []);
+
+  const handleSignUp = useCallback(() => {
+    router.push('/(auth)/signup');
+  }, []);
+
+  const handleTestConnection = useCallback(() => {
+    router.push('/connection-test');
+  }, []);
+
+  const handleApiStatus = useCallback(() => {
+    router.push('/api-status');
+  }, []);
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.content}>
-        <View style={styles.header}>
-          <Text style={styles.title}>Log in</Text>
-          <Text style={styles.subtitle}>Log in to access your invitations.</Text>
+    <SafeAreaView style={authStyles.container}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={authStyles.keyboardAvoid}
+      >
+        <View style={authStyles.header}>
+          <TouchableOpacity onPress={() => router.back()} style={authStyles.backButton}>
+            <Text style={authStyles.backIcon}>✕</Text>
+          </TouchableOpacity>
+          <Text style={authStyles.title}>Welcome Back</Text>
         </View>
 
-        <View style={styles.form}>
-          <View>
-            <TextInput
-              style={[styles.input, emailError ? styles.inputError : null]}
-              placeholder="Email"
-              placeholderTextColor="#71717a"
-              value={email}
-              onChangeText={handleEmailChange}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoComplete="email"
-              editable={!isLoading}
-            />
-            {emailError ? (
-              <Text style={styles.errorText}>{emailError}</Text>
-            ) : null}
+        <ScrollView
+          style={authStyles.scrollView}
+          contentContainerStyle={authStyles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={authStyles.content}>
+            <Text style={authStyles.subtitle}>Sign in to your account</Text>
+
+            <View style={authStyles.form}>
+              <View style={authStyles.inputGroup}>
+                <Text style={authStyles.inputLabel}>Email Address</Text>
+                <TextInput
+                  style={[authStyles.input, errors.email && authStyles.inputError]}
+                  placeholder="Enter your email"
+                  placeholderTextColor="#71717a"
+                  value={formData.email}
+                  onChangeText={(text) => handleUpdate({ email: text })}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoComplete="email"
+                  editable={!isLoading}
+                />
+                {errors.email && <Text style={authStyles.errorText}>{errors.email}</Text>}
+              </View>
+
+              <View style={authStyles.inputGroup}>
+                <Text style={authStyles.inputLabel}>Password</Text>
+                <View style={authStyles.inputWrapper}>
+                  <TextInput
+                    style={[authStyles.input, authStyles.inputWithToggle, errors.password && authStyles.inputError]}
+                    placeholder="Enter your password"
+                    placeholderTextColor="#71717a"
+                    value={formData.password}
+                    onChangeText={(text) => handleUpdate({ password: text })}
+                    secureTextEntry={!isPasswordVisible}
+                    autoCapitalize="none"
+                    autoComplete="password"
+                    editable={!isLoading}
+                  />
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={isPasswordVisible ? 'Hide password' : 'Show password'}
+                    onPress={() => setIsPasswordVisible((v) => !v)}
+                    style={authStyles.inputToggle}
+                  >
+                    <FontAwesome5
+                      name={isPasswordVisible ? 'eye-slash' : 'eye'}
+                      size={18}
+                      color="#9ca3af"
+                    />
+                  </TouchableOpacity>
+                </View>
+                {errors.password && <Text style={authStyles.errorText}>{errors.password}</Text>}
+              </View>
+
+              <TouchableOpacity
+                style={authStyles.linkButton}
+                onPress={handleForgotPassword}
+                disabled={isLoading}
+              >
+                <Text style={authStyles.linkText}>Forgot Password?</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[authStyles.primaryButton, isLoading && authStyles.buttonDisabled]}
+                onPress={handleSignIn}
+                disabled={isLoading}
+              >
+                {isLoading ? (
+                  <ActivityIndicator color="#ffffff" size="small" />
+                ) : (
+                  <Text style={authStyles.primaryButtonText}>Sign In</Text>
+                )}
+              </TouchableOpacity>
+
+              {error && (
+                <View style={authStyles.errorContainer}>
+                  <Text style={authStyles.errorMessage}>{error}</Text>
+                </View>
+              )}
+
+              <TouchableOpacity
+                style={authStyles.secondaryButton}
+                onPress={handleTestConnection}
+                disabled={isLoading}
+              >
+                <Text style={authStyles.secondaryButtonText}>Test API Connection</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={authStyles.secondaryButton}
+                onPress={handleApiStatus}
+                disabled={isLoading}
+              >
+                <Text style={authStyles.secondaryButtonText}>Check API Status</Text>
+              </TouchableOpacity>
+            </View>
           </View>
+        </ScrollView>
 
-          <View>
-            <TextInput
-              style={[styles.input, passwordError ? styles.inputError : null]}
-              placeholder="Password"
-              placeholderTextColor="#71717a"
-              value={password}
-              onChangeText={handlePasswordChange}
-              secureTextEntry
-              autoCapitalize="none"
-              autoComplete="password"
-              editable={!isLoading}
-            />
-            {passwordError ? (
-              <Text style={styles.errorText}>{passwordError}</Text>
-            ) : null}
-          </View>
-
-          <Link href="/forgot-password" asChild>
-            <Pressable>
-              <Text style={styles.forgotPassword}>Forgot Password?</Text>
-            </Pressable>
-          </Link>
-
-          <Pressable 
-            style={[styles.loginButton, isLoading && styles.loginButtonDisabled]} 
-            onPress={handleLogin}
-            disabled={isLoading}
-          >
-            <Text style={styles.loginButtonText}>
-              {isLoading ? 'Logging in...' : 'Log In'}
-            </Text>
-          </Pressable>
+        <View style={authStyles.footer}>
+          <Text style={authStyles.footerText}>Don't have an account? </Text>
+          <TouchableOpacity onPress={handleSignUp}>
+            <Text style={authStyles.footerLink}>Sign up</Text>
+          </TouchableOpacity>
         </View>
-
-        <View style={styles.footer}>
-          <Text style={styles.terms}>
-            By continuing, you agree to our Terms of Service and Privacy Policy.
-          </Text>
-        </View>
-      </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#18181b',
-  },
-  content: {
-    flex: 1,
-    paddingHorizontal: 24,
-    paddingVertical: 48,
-  },
-  header: {
-    marginBottom: 32,
-  },
-  title: {
-    fontSize: 32,
-    fontWeight: '700',
-    color: '#ffffff',
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 16,
-    color: '#a1a1aa',
-    textAlign: 'center',
-  },
-  form: {
-    gap: 16,
-  },
-  input: {
-    backgroundColor: '#27272a',
-    borderRadius: 12,
-    padding: 16,
-    fontSize: 16,
-    color: '#ffffff',
-  },
-  inputError: {
-    borderWidth: 1,
-    borderColor: '#ef4444',
-  },
-  errorText: {
-    color: '#ef4444',
-    fontSize: 12,
-    marginTop: 4,
-    marginLeft: 4,
-  },
-  forgotPassword: {
-    color: '#a1a1aa',
-    fontSize: 14,
-    textAlign: 'left',
-  },
-  loginButton: {
-    backgroundColor: '#f8fafc',
-    borderRadius: 12,
-    padding: 16,
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  loginButtonText: {
-    color: '#18181b',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  footer: {
-    position: 'absolute',
-    bottom: 48,
-    left: 24,
-    right: 24,
-  },
-  terms: {
-    color: '#71717a',
-    fontSize: 12,
-    textAlign: 'center',
-  },
-  loginButtonDisabled: {
-    opacity: 0.7,
-  },
-}); 
+ 

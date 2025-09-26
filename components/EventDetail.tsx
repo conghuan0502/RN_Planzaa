@@ -3,6 +3,7 @@ import { StyleSheet, Text, View, Image, Pressable, Dimensions, Linking, Alert } 
 import { FontAwesome5 } from '@expo/vector-icons';
 import { Event } from '../types/event';
 import { router } from 'expo-router';
+import { getPosterUrl, hasValidPoster } from '../utils/posterUtils';
 
 interface EventDetailProps {
   event: Event;
@@ -82,11 +83,21 @@ export default function EventDetail({ event, onPress, showFullDetails = false }:
 
   return (
     <Pressable style={styles.container} onPress={handlePress}>
-      <Image
-        source={{ uri: event.coverImage }}
-        style={styles.coverImage}
-        resizeMode="cover"
-      />
+             {hasValidPoster(event.poster) ? (
+         <Image
+           source={{ 
+             uri: getPosterUrl(event.poster)!
+           }}
+           style={styles.coverImage}
+           resizeMode="cover"
+         />
+       ) : (
+         <Image
+           source={{ uri: 'https://images.unsplash.com/photo-1492684223066-81342ee5ff30' }}
+           style={styles.coverImage}
+           resizeMode="cover"
+         />
+       )}
       
       <View style={styles.content}>
         {/* Event Title */}
@@ -98,7 +109,7 @@ export default function EventDetail({ event, onPress, showFullDetails = false }:
         <View style={styles.timeSection}>
           <View style={styles.timeItem}>
             <FontAwesome5 name="calendar" size={14} color="#3b82f6" />
-            <Text style={styles.timeText}>{event.date}</Text>
+            <Text style={styles.timeText}>{new Date(event.startDate).toLocaleDateString()}</Text>
           </View>
           <View style={styles.timeItem}>
             <FontAwesome5 name="clock" size={14} color="#3b82f6" />
@@ -112,7 +123,7 @@ export default function EventDetail({ event, onPress, showFullDetails = false }:
         <View style={styles.locationSection}>
           <FontAwesome5 name="map-marker-alt" size={14} color="#ef4444" />
           <Text style={styles.locationText} numberOfLines={showFullDetails ? undefined : 1}>
-            {event.location}
+            {event.location?.name || event.location?.address || 'Location not specified'}
           </Text>
         </View>
 
@@ -135,16 +146,16 @@ export default function EventDetail({ event, onPress, showFullDetails = false }:
             )}
 
             {/* RSVP Status */}
-            <View style={styles.detailItem}>
-              <FontAwesome5 
-                name={getRsvpIcon(event.rsvpOption)} 
-                size={14} 
-                color={getRsvpColor(event.rsvpOption)} 
-              />
-              <Text style={[styles.detailText, { color: getRsvpColor(event.rsvpOption) }]}>
-                RSVP: {event.rsvpOption || 'Not Set'}
-              </Text>
-            </View>
+                         <View style={styles.detailItem}>
+               <FontAwesome5 
+                 name={getRsvpIcon(event.rsvpOption || null)} 
+                 size={14} 
+                 color={getRsvpColor(event.rsvpOption || null)} 
+               />
+               <Text style={[styles.detailText, { color: getRsvpColor(event.rsvpOption || null) }]}>
+                 RSVP: {event.rsvpOption || 'Not Set'}
+               </Text>
+             </View>
 
             {/* Spotify Playlist */}
             {event.spotifyPlaylist && (

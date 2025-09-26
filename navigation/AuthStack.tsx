@@ -15,21 +15,33 @@ export default function AuthStack() {
       }}
     >
       <Stack.Screen
-        name="(auth)/login"
+        name="login"
         options={{
           title: 'Login',
         }}
       />
       <Stack.Screen
-        name="(auth)/signup"
+        name="signup"
         options={{
           title: 'Sign Up',
         }}
       />
       <Stack.Screen
-        name="(auth)/forgot-password"
+        name="forgot-password"
         options={{
           title: 'Forgot Password',
+        }}
+      />
+      <Stack.Screen
+        name="connection-test"
+        options={{
+          title: 'Test Connection',
+        }}
+      />
+      <Stack.Screen
+        name="api-status"
+        options={{
+          title: 'API Status',
         }}
       />
     </Stack>

@@ -27,6 +27,12 @@ export default function AppStack() {
         }}
       />
       <Stack.Screen
+        name="(app)/profile-update"
+        options={{
+          title: 'Update Profile',
+        }}
+      />
+      <Stack.Screen
         name="(app)/event-detail"
         options={{
           title: 'Event Details',
@@ -36,6 +42,18 @@ export default function AppStack() {
         name="(app)/event-config"
         options={{
           title: 'Event Configuration',
+        }}
+      />
+      <Stack.Screen
+        name="(app)/notifications"
+        options={{
+          title: 'Notifications',
+        }}
+      />
+      <Stack.Screen
+        name="(app)/notification-settings"
+        options={{
+          title: 'Notification Settings',
         }}
       />
     </Stack>

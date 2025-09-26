@@ -1,14 +1,32 @@
-import { StyleSheet, Text, View, ScrollView, Pressable, RefreshControl } from 'react-native';
+import { StyleSheet, Text, View, ScrollView, Pressable, RefreshControl, FlatList } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Link, useFocusEffect } from 'expo-router';
+import { Link, useFocusEffect, router } from 'expo-router';
 import { useEvents } from '../../contexts/EventContext';
+import { useNotifications } from '../../contexts/NotificationContext';
 import EventCard from '../../components/EventCard';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useCallback, useState, useMemo, useEffect } from 'react';
 
 export default function Home() {
-  const { events, getRecentEvents, getUpcomingEvents, getNewEvents, refreshEvents, isNewEvent } = useEvents();
+  const { 
+    events, 
+    userEvents, 
+    getRecentEvents, 
+    getUpcomingEvents, 
+    getNewEvents, 
+    refreshEvents, 
+    refreshUserEvents, 
+    loadMoreEvents,
+    loadMoreUserEvents,
+    isNewEvent,
+    hasMoreEvents,
+    hasMoreUserEvents,
+    loading: contextLoading,
+    loadingMore
+  } = useEvents();
+  const { unreadCount } = useNotifications();
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [lastRefreshTime, setLastRefreshTime] = useState<Date>(new Date());
   const userName = "Ethan"; // TODO: Replace with actual user data
 
@@ -19,40 +37,104 @@ export default function Home() {
   // Get newly created events using the context function
   const newEvents = useMemo(() => getNewEvents(5), [getNewEvents]);
 
-  // Get user's own events
-  const userEvents = useMemo(() => {
-    return events.filter(event => event.createdBy === 'current-user');
-  }, [events]);
+  // Debug: Log the events data to see what we're receiving
+  useEffect(() => {
+    console.log('🏠 Home Screen - Events Data:');
+    console.log('📊 Total events:', events.length);
+    console.log('👤 User events:', userEvents.length);
+    console.log('📅 Upcoming events:', upcomingEvents.length);
+    console.log('🆕 New events:', newEvents.length);
+    console.log('⏰ Last refresh:', formatLastRefresh(lastRefreshTime));
+    console.log('🔄 Loading states:', { contextLoading, loadingMore, refreshing });
+    
+    if (events.length > 0) {
+      console.log('📋 Sample event data:', JSON.stringify(events[0], null, 2));
+    }
+    
+    if (userEvents.length > 0) {
+      console.log('👤 Sample user event data:', JSON.stringify(userEvents[0], null, 2));
+    }
+  }, [events, userEvents, upcomingEvents, newEvents, lastRefreshTime, contextLoading, loadingMore, refreshing]);
+
+  // Use userEvents from context instead of filtering
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
+    setError(null);
     try {
       // Refresh events data
-      refreshEvents();
+      await Promise.all([refreshEvents(), refreshUserEvents()]);
       setLastRefreshTime(new Date());
       // Simulate a small delay for better UX
       await new Promise(resolve => setTimeout(resolve, 500));
+    } catch (err) {
+      setError('Failed to refresh events. Please try again.');
+      console.error('Refresh error:', err);
     } finally {
       setRefreshing(false);
     }
-  }, [refreshEvents]);
+  }, [refreshEvents, refreshUserEvents]);
 
-  // Refresh events when screen comes into focus
+  // Refresh events when screen comes into focus (only if not already loading)
   useFocusEffect(
     useCallback(() => {
-      refreshEvents();
-      setLastRefreshTime(new Date());
-    }, [refreshEvents])
+      if (!contextLoading && !loadingMore) {
+        console.log('🔄 Screen focused - refreshing events');
+        refreshEvents();
+        refreshUserEvents();
+        setLastRefreshTime(new Date());
+      }
+    }, [refreshEvents, refreshUserEvents, contextLoading, loadingMore])
   );
 
-  // Auto-refresh events every 30 seconds to catch new events
+  // Smart auto-refresh - only if user is active and not already loading
   useEffect(() => {
     const interval = setInterval(() => {
-      refreshEvents();
-    }, 30000); // 30 seconds
+      if (!contextLoading && !loadingMore) {
+        // Only auto-refresh if we haven't refreshed in the last 2 minutes
+        const timeSinceLastRefresh = Date.now() - lastRefreshTime.getTime();
+        if (timeSinceLastRefresh > 120000) { // 2 minutes
+          console.log('⏰ Auto-refresh triggered (2+ minutes since last refresh)');
+          refreshEvents();
+          refreshUserEvents();
+          setLastRefreshTime(new Date());
+        } else {
+          console.log('⏰ Auto-refresh skipped (too recent)');
+        }
+      }
+    }, 120000); // Check every 2 minutes
 
     return () => clearInterval(interval);
-  }, [refreshEvents]);
+  }, [refreshEvents, refreshUserEvents, contextLoading, loadingMore, lastRefreshTime]);
+
+  // Initial load only once on mount
+  useEffect(() => {
+    console.log('🚀 Initial load - fetching events');
+    refreshEvents();
+    refreshUserEvents();
+  }, []); // Empty dependency array - only run once
+
+  // Test API connection on mount (only if user is authenticated)
+  useEffect(() => {
+    const testConnection = async () => {
+      try {
+        const { apiService } = await import('../../services/api');
+        // Only test connection if user is authenticated
+        if (apiService.isAuthenticated()) {
+          const isConnected = await apiService.testConnection();
+          if (!isConnected) {
+            setError('Unable to connect to the server. Please check your internet connection.');
+          }
+        }
+      } catch (err) {
+        console.error('API connection test failed:', err);
+        // Don't show error for connection test failures, just log them
+        console.log('API connection test failed, but continuing with app...');
+      }
+    };
+    
+    testConnection();
+  }, []);
 
   // Format last refresh time
   const formatLastRefresh = useCallback((date: Date) => {
@@ -65,6 +147,12 @@ export default function Home() {
     if (diffInHours < 24) return `${diffInHours}h ago`;
     return date.toLocaleDateString();
   }, []);
+
+  const renderEventCard = ({ item: event, index }: { item: any; index: number }) => (
+    <View style={styles.cardContainer}>
+      <EventCard event={event} size="large" />
+    </View>
+  );
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -83,11 +171,21 @@ export default function Home() {
         <View style={styles.header}>
           <View style={styles.headerTop}>
             <Text style={styles.appTitle}>Planzaa</Text>
-            {newEvents.length > 0 && (
-              <View style={styles.notificationBadge}>
-                <Text style={styles.notificationText}>{newEvents.length}</Text>
-              </View>
-            )}
+            <View style={styles.headerActions}>
+              <Pressable 
+                style={styles.notificationButton}
+                onPress={() => router.push('/(app)/notifications')}
+              >
+                <FontAwesome5 name="bell" size={20} color="#ffffff" />
+                {unreadCount > 0 && (
+                  <View style={styles.notificationBadge}>
+                    <Text style={styles.notificationText}>
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
+            </View>
           </View>
           <Text style={styles.greeting}>Hello, {userName}</Text>
           <Text style={styles.lastUpdated}>
@@ -96,7 +194,24 @@ export default function Home() {
         </View>
 
         <View style={styles.content}>
-          {events.length === 0 ? (
+          {error && (
+            <View style={styles.errorState}>
+              <FontAwesome5 name="exclamation-triangle" size={32} color="#ef4444" />
+              <Text style={styles.errorText}>{error}</Text>
+              <Pressable style={styles.retryButton} onPress={onRefresh}>
+                <Text style={styles.retryButtonText}>Retry</Text>
+              </Pressable>
+            </View>
+          )}
+          
+          {contextLoading && !refreshing && (
+            <View style={styles.loadingState}>
+              <FontAwesome5 name="spinner" size={32} color="#3b82f6" />
+              <Text style={styles.loadingText}>Loading events...</Text>
+            </View>
+          )}
+          
+          {!contextLoading && !error && events.length === 0 && userEvents.length === 0 ? (
             <View style={styles.emptyState}>
               <FontAwesome5 name="calendar-plus" size={48} color="#71717a" />
               <Text style={styles.emptyStateTitle}>No Events Yet</Text>
@@ -107,61 +222,14 @@ export default function Home() {
                 </Pressable>
               </Link>
             </View>
-          ) : (
+          ) : !contextLoading && !error ? (
             <>
-              {/* New Events Section - Enhanced */}
-              {newEvents.length > 0 && (
-                <View style={styles.section}>
-                  <View style={styles.sectionHeader}>
-                    <View style={styles.sectionInfo}>
-                      <Text style={styles.sectionTitle}>🎉 New Events</Text>
-                      <Text style={styles.eventCount}>
-                        {newEvents.length} new event{newEvents.length !== 1 ? 's' : ''} created recently
-                      </Text>
-                      <Text style={styles.sectionSubtitle}>
-                        Fresh events just added to your feed
-                      </Text>
-                    </View>
-                    <View style={styles.newBadge}>
-                      <FontAwesome5 name="star" size={12} color="#ffffff" />
-                      <Text style={styles.newBadgeText}>NEW</Text>
-                    </View>
-                  </View>
-                  <View style={styles.newEventsContainer}>
-                    {newEvents.slice(0, 3).map(event => (
-                      <View key={event.id} style={styles.newEventWrapper}>
-                        <EventCard event={event} size="small" />
-                        <View style={styles.newEventBadge}>
-                          <Text style={styles.newEventBadgeText}>NEW</Text>
-                        </View>
-                        <View style={styles.creationTime}>
-                          <FontAwesome5 name="clock" size={8} color="#ffffff" />
-                          <Text style={styles.creationTimeText}>
-                            {formatLastRefresh(new Date(event.createdAt))}
-                          </Text>
-                        </View>
-                      </View>
-                    ))}
-                    {newEvents.length > 3 && (
-                      <View style={styles.viewMoreContainer}>
-                        <Text style={styles.viewMoreText}>
-                          +{newEvents.length - 3} more new events
-                        </Text>
-                        <Text style={styles.viewMoreSubtext}>
-                          Pull down to refresh and see all events
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-                </View>
-              )}
-
-              {/* User's Events Section - New */}
+              {/* My Events Section - Stacked Cards */}
               {userEvents.length > 0 && (
                 <View style={styles.section}>
                   <View style={styles.sectionHeader}>
                     <View style={styles.sectionInfo}>
-                      <Text style={styles.sectionTitle}>My Events</Text>
+                      <Text style={styles.sectionTitle}>🎯 My Events</Text>
                       <Text style={styles.eventCount}>
                         {userEvents.length} event{userEvents.length !== 1 ? 's' : ''} you created
                       </Text>
@@ -172,15 +240,35 @@ export default function Home() {
                       </Pressable>
                     </Link>
                   </View>
-                  <View style={styles.userEventsContainer}>
-                    {userEvents.slice(0, 2).map(event => (
-                      <EventCard key={event.id} event={event} size="small" />
-                    ))}
-                  </View>
+                  <FlatList
+                    data={userEvents}
+                    renderItem={renderEventCard}
+                    keyExtractor={(item) => item.id}
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.horizontalScrollContainer}
+                    snapToInterval={320} // Card width + margin
+                    decelerationRate="fast"
+                    snapToAlignment="start"
+                    onEndReached={() => {
+                      if (hasMoreUserEvents && !loadingMore) {
+                        loadMoreUserEvents();
+                      }
+                    }}
+                    onEndReachedThreshold={0.5}
+                    ListFooterComponent={
+                      loadingMore ? (
+                        <View style={styles.loadingMoreContainer}>
+                          <FontAwesome5 name="spinner" size={16} color="#3b82f6" />
+                          <Text style={styles.loadingMoreText}>Loading more...</Text>
+                        </View>
+                      ) : null
+                    }
+                  />
                 </View>
               )}
 
-              {/* Upcoming Events Section */}
+              {/* Upcoming Events Section - Stacked Cards */}
               <View style={styles.section}>
                 <View style={styles.sectionHeader}>
                   <View style={styles.sectionInfo}>
@@ -197,23 +285,31 @@ export default function Home() {
                 </View>
                 
                 {upcomingEvents.length > 0 ? (
-                  <>
-                    <View style={styles.row}>
-                      {upcomingEvents.slice(0, 2).map(event => (
-                        <EventCard key={event.id} event={event} size="small" />
-                      ))}
-                    </View>
-                    {upcomingEvents.length > 2 && (
-                      <EventCard event={upcomingEvents[2]} size="large" />
-                    )}
-                    {upcomingEvents.length > 3 && (
-                      <View style={styles.row}>
-                        {upcomingEvents.slice(3, 5).map(event => (
-                          <EventCard key={event.id} event={event} size="small" />
-                        ))}
-                      </View>
-                    )}
-                  </>
+                  <FlatList
+                    data={upcomingEvents}
+                    renderItem={renderEventCard}
+                    keyExtractor={(item) => item.id}
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.horizontalScrollContainer}
+                    snapToInterval={320}
+                    decelerationRate="fast"
+                    snapToAlignment="start"
+                    onEndReached={() => {
+                      if (hasMoreEvents && !loadingMore) {
+                        loadMoreEvents();
+                      }
+                    }}
+                    onEndReachedThreshold={0.5}
+                    ListFooterComponent={
+                      loadingMore ? (
+                        <View style={styles.loadingMoreContainer}>
+                          <FontAwesome5 name="spinner" size={16} color="#3b82f6" />
+                          <Text style={styles.loadingMoreText}>Loading more...</Text>
+                        </View>
+                      ) : null
+                    }
+                  />
                 ) : (
                   <View style={styles.noUpcomingEvents}>
                     <FontAwesome5 name="calendar" size={32} color="#71717a" />
@@ -241,7 +337,7 @@ export default function Home() {
                 </View>
               )}
             </>
-          )}
+          ) : null}
         </View>
       </ScrollView>
       
@@ -274,20 +370,37 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 8,
   },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
   appTitle: {
     fontSize: 16,
     fontWeight: '600',
     color: '#ffffff',
   },
-  notificationBadge: {
-    backgroundColor: '#10b981',
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+  notificationButton: {
+    position: 'relative',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#27272a',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#ffffff',
+  },
+  notificationBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -5,
+    backgroundColor: '#ef4444',
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#18181b',
   },
   notificationText: {
     color: '#ffffff',
@@ -306,10 +419,10 @@ const styles = StyleSheet.create({
   },
   content: {
     padding: 20,
-    gap: 24,
+    gap: 32,
   },
   section: {
-    gap: 16,
+    gap: 20,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -318,8 +431,8 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   sectionTitle: {
-    fontSize: 18,
-    fontWeight: '600',
+    fontSize: 20,
+    fontWeight: '700',
     color: '#ffffff',
   },
   sectionInfo: {
@@ -329,11 +442,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#71717a',
     fontWeight: '500',
-  },
-  sectionSubtitle: {
-    fontSize: 12,
-    color: '#71717a',
-    marginTop: 4,
   },
   addButton: {
     backgroundColor: '#3b82f6',
@@ -357,74 +465,13 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
   },
-  newEventsContainer: {
+  horizontalScrollContainer: {
+    paddingHorizontal: 20,
     gap: 16,
   },
-  newEventWrapper: {
-    position: 'relative',
-    backgroundColor: '#1f1f23',
-    borderRadius: 16,
-    padding: 12,
-    borderWidth: 2,
-    borderColor: '#10b981',
-  },
-  newEventBadge: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    backgroundColor: '#10b981',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 8,
-  },
-  newEventBadgeText: {
-    color: '#ffffff',
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  creationTime: {
-    position: 'absolute',
-    bottom: 8,
-    right: 8,
-    backgroundColor: 'rgba(0,0,0,0.8)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    maxWidth: '60%',
-  },
-  creationTimeText: {
-    color: '#ffffff',
-    fontSize: 10,
-    fontWeight: '500',
-    flexShrink: 1,
-  },
-  viewMoreContainer: {
-    alignItems: 'center',
-    paddingVertical: 12,
-    backgroundColor: '#1f1f23',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#3f3f46',
-  },
-  viewMoreText: {
-    color: '#3b82f6',
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  viewMoreSubtext: {
-    fontSize: 12,
-    color: '#71717a',
-    marginTop: 4,
-  },
-  userEventsContainer: {
-    gap: 16,
-  },
-  row: {
-    flexDirection: 'row',
-    gap: 20,
+  cardContainer: {
+    width: 300,
+    marginRight: 16,
   },
   noUpcomingEvents: {
     alignItems: 'center',
@@ -500,5 +547,51 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     shadowRadius: 3.84,
     elevation: 5,
+  },
+  errorState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 32,
+    gap: 16,
+  },
+  errorText: {
+    fontSize: 16,
+    color: '#ef4444',
+    textAlign: 'center',
+    fontWeight: '500',
+  },
+  retryButton: {
+    backgroundColor: '#ef4444',
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 8,
+  },
+  retryButtonText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  loadingState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 32,
+    gap: 16,
+  },
+  loadingText: {
+    fontSize: 16,
+    color: '#3b82f6',
+    fontWeight: '500',
+  },
+  loadingMoreContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 16,
+    gap: 8,
+  },
+  loadingMoreText: {
+    fontSize: 14,
+    color: '#3b82f6',
+    fontWeight: '500',
   },
 }); 

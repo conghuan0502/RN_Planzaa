@@ -1,70 +1,147 @@
-import { StyleSheet, Text, View, TextInput, Pressable } from 'react-native';
+import { useState, useCallback } from 'react';
+import { 
+  View, 
+  Text, 
+  StyleSheet, 
+  ScrollView, 
+  TouchableOpacity, 
+  KeyboardAvoidingView, 
+  Platform, 
+  Alert,
+  ActivityIndicator,
+  TextInput
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { useState } from 'react';
+
+// Validation function
+const validateEmail = (email: string): string => {
+  if (!email) return 'Email is required';
+  const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+  if (!emailRegex.test(email)) return 'Please enter a valid email address';
+  return '';
+};
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('');
+  const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
 
-  const handleResetPassword = async () => {
+  const handleEmailChange = useCallback((text: string) => {
+    setEmail(text);
+    if (error) setError('');
+  }, [error]);
+
+  const validateForm = useCallback((): boolean => {
+    const emailError = validateEmail(email);
+    if (emailError) {
+      setError(emailError);
+      return false;
+    }
+    return true;
+  }, [email]);
+
+  const handleResetPassword = useCallback(async () => {
+    if (!validateForm()) {
+      return;
+    }
+
+    setIsLoading(true);
+    setError('');
+
     try {
-      setIsLoading(true);
-      // TODO: Implement password reset logic
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      // Simulate API call
+      await new Promise(resolve => setTimeout(resolve, 2000));
       
-      // Navigate back to login
-      router.replace('/(auth)/login');
+      setIsSuccess(true);
+      Alert.alert(
+        'Reset Link Sent',
+        'If an account with that email exists, we\'ve sent a password reset link.',
+        [{ text: 'OK', onPress: () => router.back() }]
+      );
     } catch (error) {
-      console.error('Password reset error:', error);
-      // TODO: Show error message to user
+      setError('Failed to send reset link. Please try again.');
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [email, validateForm]);
 
-  const handleBack = () => {
+  const handleBack = useCallback(() => {
     router.back();
-  };
+  }, []);
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.content}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.keyboardAvoid}
+      >
         <View style={styles.header}>
-          <Pressable onPress={handleBack} style={styles.backButton}>
+          <TouchableOpacity onPress={handleBack} style={styles.backButton}>
             <Text style={styles.backIcon}>✕</Text>
-          </Pressable>
+          </TouchableOpacity>
           <Text style={styles.title}>Reset Password</Text>
         </View>
 
-        <Text style={styles.subtitle}>
-          Enter your email address and we'll send you instructions to reset your password.
-        </Text>
-
-        <View style={styles.form}>
-          <TextInput
-            style={styles.input}
-            placeholder="Email"
-            placeholderTextColor="#71717a"
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoComplete="email"
-            editable={!isLoading}
-          />
-
-          <Pressable 
-            style={[styles.resetButton, isLoading && styles.resetButtonDisabled]}
-            onPress={handleResetPassword}
-            disabled={isLoading}
-          >
-            <Text style={styles.resetButtonText}>
-              {isLoading ? 'Sending...' : 'Send Reset Instructions'}
+        <ScrollView
+          style={styles.scrollView}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.content}>
+            <Text style={styles.subtitle}>
+              Enter your email address and we'll send you a link to reset your password.
             </Text>
-          </Pressable>
+
+            <View style={styles.form}>
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Email Address</Text>
+                <TextInput
+                  style={[styles.input, error && styles.inputError]}
+                  placeholder="Enter your email"
+                  placeholderTextColor="#71717a"
+                  value={email}
+                  onChangeText={handleEmailChange}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoComplete="email"
+                  editable={!isLoading}
+                />
+                {error && <Text style={styles.errorText}>{error}</Text>}
+              </View>
+
+              <TouchableOpacity
+                style={[styles.resetButton, isLoading && styles.buttonDisabled]}
+                onPress={handleResetPassword}
+                disabled={isLoading}
+              >
+                {isLoading ? (
+                  <ActivityIndicator color="#ffffff" size="small" />
+                ) : (
+                  <Text style={styles.resetButtonText}>Send Reset Link</Text>
+                )}
+              </TouchableOpacity>
+
+              {isSuccess && (
+                <View style={styles.successContainer}>
+                  <Text style={styles.successMessage}>
+                    Reset link sent! Check your email for further instructions.
+                  </Text>
+                </View>
+              )}
+            </View>
+          </View>
+        </ScrollView>
+
+        <View style={styles.footer}>
+          <Text style={styles.footerText}>Remember your password? </Text>
+          <TouchableOpacity onPress={() => router.push('/(auth)/login')}>
+            <Text style={styles.footerLink}>Sign in</Text>
+          </TouchableOpacity>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -74,20 +151,16 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#18181b',
   },
-  content: {
+  keyboardAvoid: {
     flex: 1,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 32,
+    paddingHorizontal: 24,
+    paddingVertical: 16,
   },
   backButton: {
-    position: 'absolute',
-    left: 0,
-    zIndex: 1,
     padding: 8,
   },
   backIcon: {
@@ -100,15 +173,38 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#ffffff',
     textAlign: 'center',
+    marginRight: 36, // Compensate for back button
+  },
+  scrollView: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 24,
+    paddingBottom: 24,
+  },
+  content: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingVertical: 32,
   },
   subtitle: {
     fontSize: 16,
-    color: '#a1a1aa',
-    textAlign: 'center',
+    color: '#71717a',
     marginBottom: 32,
+    textAlign: 'center',
+    lineHeight: 24,
   },
   form: {
     gap: 16,
+  },
+  inputGroup: {
+    marginBottom: 16,
+  },
+  inputLabel: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: '#ffffff',
+    marginBottom: 8,
   },
   input: {
     backgroundColor: '#27272a',
@@ -116,20 +212,60 @@ const styles = StyleSheet.create({
     padding: 16,
     fontSize: 16,
     color: '#ffffff',
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  inputError: {
+    borderColor: '#ef4444',
+  },
+  errorText: {
+    color: '#ef4444',
+    fontSize: 12,
+    marginTop: 4,
+    marginLeft: 4,
   },
   resetButton: {
-    backgroundColor: '#f8fafc',
+    backgroundColor: '#007AFF',
     borderRadius: 12,
     padding: 16,
     alignItems: 'center',
     marginTop: 8,
   },
   resetButtonText: {
-    color: '#18181b',
+    color: '#ffffff',
     fontSize: 16,
     fontWeight: '600',
   },
-  resetButtonDisabled: {
-    opacity: 0.7,
+  buttonDisabled: {
+    opacity: 0.6,
+  },
+  successContainer: {
+    backgroundColor: '#10b981',
+    borderRadius: 8,
+    padding: 12,
+    marginTop: 16,
+  },
+  successMessage: {
+    color: '#ffffff',
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  footer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+    paddingVertical: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#27272a',
+  },
+  footerText: {
+    color: '#71717a',
+    fontSize: 14,
+  },
+  footerLink: {
+    color: '#007AFF',
+    fontSize: 14,
+    fontWeight: '500',
   },
 }); 

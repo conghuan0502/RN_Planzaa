@@ -1,8 +1,8 @@
-import { StyleSheet, Text, View, Image, Pressable, ScrollView } from 'react-native';
+import { StyleSheet, Text, View, Image, Pressable, ScrollView, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { SpotifyLoginButton } from '../../components/SpotifyLoginButton';
 
@@ -31,13 +31,15 @@ const MenuItem = ({ icon, title, onPress, isLoading }: MenuItemProps) => (
 
 export default function Profile() {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const { user, signOut } = useAuth();
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const { user, signOut, refreshUser } = useAuth();
 
   const handleLogout = async () => {
     try {
       setIsLoggingOut(true);
       await signOut();
-      router.replace('/(auth)/login');
+      // The RootNavigator will automatically switch to AuthStack when user is null
+      // No need to manually navigate
     } catch (error) {
       console.error('Logout error:', error);
       // TODO: Show error message to user
@@ -46,9 +48,21 @@ export default function Profile() {
     }
   };
 
+  const onRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    try {
+      // Refresh user profile data using AuthContext
+      await refreshUser();
+      console.log('Profile refreshed successfully');
+    } catch (error) {
+      console.error('Failed to refresh profile:', error);
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [refreshUser]);
+
   const handleViewProfile = () => {
-    // TODO: Navigate to view profile screen
-    console.log('View Profile pressed');
+    router.push('/(app)/profile-update');
   };
 
   const handleSentInvitations = () => {
@@ -66,9 +80,32 @@ export default function Profile() {
     console.log('Settings pressed');
   };
 
+  const handleRefreshProfile = async () => {
+    try {
+      setIsRefreshing(true);
+      await refreshUser();
+      console.log('Profile refreshed manually');
+    } catch (error) {
+      console.error('Failed to refresh profile:', error);
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+      <ScrollView 
+        style={styles.scrollView} 
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={onRefresh}
+            tintColor="#ffffff"
+            colors={["#ffffff"]}
+          />
+        }
+      >
         {/* Header */}
         <View style={styles.header}>
           <Pressable style={styles.backButton}>
@@ -82,12 +119,24 @@ export default function Profile() {
         <View style={styles.userSection}>
           <View style={styles.avatarContainer}>
             <Image
-              source={{ uri: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=200&h=200&auto=format&fit=crop&ixlib=rb-4.0.3' }}
+              source={{ 
+                uri: user?.avatar?.url || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=200&h=200&auto=format&fit=crop&ixlib=rb-4.0.3' 
+              }}
               style={styles.avatar}
             />
           </View>
           <Text style={styles.userName}>{user?.name || 'User'}</Text>
           <Text style={styles.userEmail}>{user?.email || 'user@example.com'}</Text>
+          {user?.createdEvents && (
+            <Text style={styles.userStats}>
+              Created {user.createdEvents.length} events
+            </Text>
+          )}
+          {user?.joinedEvents && (
+            <Text style={styles.userStats}>
+              Joined {user.joinedEvents.length} events
+            </Text>
+          )}
         </View>
 
         {/* Manage Section */}
@@ -116,6 +165,12 @@ export default function Profile() {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Settings</Text>
           <View style={styles.menuContainer}>
+            <MenuItem
+              icon="sync"
+              title="Refresh Profile"
+              onPress={handleRefreshProfile}
+              isLoading={isRefreshing}
+            />
             <MenuItem
               icon="cog"
               title="Settings"
@@ -205,6 +260,11 @@ const styles = StyleSheet.create({
   userEmail: {
     fontSize: 16,
     color: '#71717a',
+  },
+  userStats: {
+    fontSize: 14,
+    color: '#71717a',
+    marginTop: 4,
   },
   section: {
     paddingHorizontal: 20,

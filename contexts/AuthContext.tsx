@@ -1,11 +1,21 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import * as SecureStore from 'expo-secure-store';
 import { spotifyService } from '../services/spotify';
+import { apiService, ApiError, type User as ApiUser } from '../services/api';
 
 interface User {
   id: string;
   email: string;
   name: string;
+  dateOfBirth?: string;
+  avatar?: {
+    url: string;
+    cloudinaryId: string;
+  };
+  createdEvents?: string[];
+  joinedEvents?: string[];
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 interface AuthContextType {
@@ -13,10 +23,11 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (email: string, password: string, name: string) => Promise<void>;
+  signUp: (email: string, password: string, name: string, dateOfBirth?: string, phoneNumber?: string) => Promise<void>;
   signOut: () => Promise<void>;
   forgotPassword: (email: string) => Promise<void>;
   handleSpotifyCallback: (code: string, state: string) => Promise<void>;
+  refreshUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -38,54 +49,91 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   const checkUserSession = async () => {
     try {
-      const userData = await SecureStore.getItemAsync('user');
-      if (userData) {
-        setUser(JSON.parse(userData));
-      }
+      // apiService now throws an error if it fails, which we catch here.
+      const profile = await apiService.getProfile();
+      const mappedUser: User = { 
+        id: profile._id, 
+        email: profile.email, 
+        name: profile.name,
+        dateOfBirth: profile.dateOfBirth,
+        avatar: profile.avatar,
+        createdEvents: profile.createdEvents,
+        joinedEvents: profile.joinedEvents,
+        createdAt: profile.createdAt,
+        updatedAt: profile.updatedAt
+      };
+      await SecureStore.setItemAsync('user', JSON.stringify(mappedUser));
+      setUser(mappedUser);
     } catch (error) {
-      console.error('Error checking user session:', error);
+      // This will catch ApiError from getProfile (e.g., 401 Unauthorized)
+      console.log('No active session found or session expired.');
+      await signOut(); // Ensure clean state
     } finally {
       setIsLoading(false);
     }
   };
 
   const signIn = async (email: string, password: string) => {
+    setIsLoading(true);
     try {
-      setIsLoading(true);
-      // TODO: Implement actual API call for authentication
-      // For now, simulate successful login
-      const mockUser: User = {
-        id: '1',
-        email,
-        name: 'User',
+      const { user: loggedInUser } = await apiService.login({ email, password });
+      const mappedUser: User = { 
+        id: loggedInUser._id, 
+        email: loggedInUser.email, 
+        name: loggedInUser.name,
+        dateOfBirth: loggedInUser.dateOfBirth,
+        avatar: loggedInUser.avatar,
+        createdEvents: loggedInUser.createdEvents,
+        joinedEvents: loggedInUser.joinedEvents,
+        createdAt: loggedInUser.createdAt,
+        updatedAt: loggedInUser.updatedAt
       };
-      
-      await SecureStore.setItemAsync('user', JSON.stringify(mockUser));
-      setUser(mockUser);
+      await SecureStore.setItemAsync('user', JSON.stringify(mappedUser));
+      setUser(mappedUser);
     } catch (error) {
       console.error('Sign in error:', error);
-      throw error;
+      // Re-throw the error to be caught by the UI component
+      if (error instanceof ApiError) {
+        throw new Error(error.message);
+      }
+      throw new Error('An unknown error occurred during sign-in.');
     } finally {
       setIsLoading(false);
     }
   };
 
-  const signUp = async (email: string, password: string, name: string) => {
+  const signUp = async (email: string, password: string, name: string, dateOfBirth?: string, phoneNumber?: string) => {
+    setIsLoading(true);
     try {
-      setIsLoading(true);
-      // TODO: Implement actual API call for registration
-      // For now, simulate successful registration
-      const mockUser: User = {
-        id: '1',
-        email,
-        name,
+      console.log('--- AuthContext: Attempting Sign Up ---');
+      const { user: signedUpUser } = await apiService.register({ 
+        email, 
+        password, 
+        name, 
+        dateOfBirth, 
+        phoneNumber 
+      });
+      console.log('--- AuthContext: Sign Up successful ---');
+      const mappedUser: User = { 
+        id: signedUpUser._id, 
+        email: signedUpUser.email, 
+        name: signedUpUser.name,
+        dateOfBirth: signedUpUser.dateOfBirth,
+        avatar: signedUpUser.avatar,
+        createdEvents: signedUpUser.createdEvents,
+        joinedEvents: signedUpUser.joinedEvents,
+        createdAt: signedUpUser.createdAt,
+        updatedAt: signedUpUser.updatedAt
       };
-      
-      await SecureStore.setItemAsync('user', JSON.stringify(mockUser));
-      setUser(mockUser);
+      await SecureStore.setItemAsync('user', JSON.stringify(mappedUser));
+      setUser(mappedUser);
+      console.log('--- AuthContext: User session created ---', mappedUser);
     } catch (error) {
-      console.error('Sign up error:', error);
-      throw error;
+      console.error('--- AuthContext: Sign Up Error ---', error);
+      if (error instanceof ApiError) {
+        throw new Error(error.message);
+      }
+      throw new Error('An unknown error occurred during sign-up.');
     } finally {
       setIsLoading(false);
     }
@@ -95,6 +143,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     try {
       setIsLoading(true);
       await SecureStore.deleteItemAsync('user');
+      await apiService.logout();
       setUser(null);
     } catch (error) {
       console.error('Sign out error:', error);
@@ -162,6 +211,28 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
   };
 
+  const refreshUser = async () => {
+    try {
+      const profile = await apiService.getProfile();
+      const mappedUser: User = { 
+        id: profile._id, 
+        email: profile.email, 
+        name: profile.name,
+        dateOfBirth: profile.dateOfBirth,
+        avatar: profile.avatar,
+        createdEvents: profile.createdEvents,
+        joinedEvents: profile.joinedEvents,
+        createdAt: profile.createdAt,
+        updatedAt: profile.updatedAt
+      };
+      await SecureStore.setItemAsync('user', JSON.stringify(mappedUser));
+      setUser(mappedUser);
+    } catch (error) {
+      console.error('Failed to refresh user:', error);
+      throw error;
+    }
+  };
+
   const value: AuthContextType = {
     user,
     isAuthenticated,
@@ -171,6 +242,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     signOut,
     forgotPassword,
     handleSpotifyCallback,
+    refreshUser,
   };
 
   return (

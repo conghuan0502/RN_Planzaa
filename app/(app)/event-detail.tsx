@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View, Image, ScrollView, Pressable, Alert, Share, Linking, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
@@ -6,6 +6,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEvents } from '../../contexts/EventContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { Event } from '../../types/event';
+import weatherService from '../../services/weatherService';
+import { getPosterUrl, hasValidPoster } from '../../utils/posterUtils';
 
 export default function EventDetail() {
   const { eventId } = useLocalSearchParams<{ eventId: string }>();
@@ -48,6 +50,138 @@ export default function EventDetail() {
     }
   };
 
+  // Weather logic
+  const eventDateTime = useMemo(() => {
+    if (!event?.startDate) return null;
+    const baseDate = new Date(event.startDate);
+    if (isNaN(baseDate.getTime())) return null;
+    if (event.startTime) {
+      const match = event.startTime.match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)$/i);
+      if (match) {
+        let hours = parseInt(match[1], 10);
+        const minutes = parseInt(match[2] || '0', 10);
+        const isPM = match[3].toUpperCase() === 'PM';
+        if (hours === 12) hours = isPM ? 12 : 0; else if (isPM) hours += 12;
+        baseDate.setHours(hours, minutes, 0, 0);
+      }
+    }
+    return baseDate;
+  }, [event]);
+
+  const isWeatherEligible = useMemo(() => {
+    if (!event?.hasWeather) return false;
+    if (!event.location?.coordinates?.lat || !event.location?.coordinates?.lon) return false;
+    if (!eventDateTime) return false;
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const msPerDay = 1000 * 60 * 60 * 24;
+    const diffDays = Math.floor((eventDateTime.getTime() - startOfToday.getTime()) / msPerDay);
+    return diffDays >= 0 && diffDays <= 7;
+  }, [event, eventDateTime]);
+
+  const [isWeatherLoading, setIsWeatherLoading] = useState(false);
+  const [weatherError, setWeatherError] = useState<string | null>(null);
+  const [weatherData, setWeatherData] = useState<any>(null);
+  const [selectedForecast, setSelectedForecast] = useState<any>(null);
+
+  useEffect(() => {
+    let isCancelled = false;
+    async function fetchWeather() {
+      if (!isWeatherEligible) return;
+      setIsWeatherLoading(true);
+      setWeatherError(null);
+      try {
+        // Build start/end (YYYY-MM-DD)
+        const start = new Date(eventDateTime!);
+        const end = new Date(eventDateTime!);
+        const toYMD = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const startDate = toYMD(start);
+        const endDate = toYMD(end);
+        const forecast = await weatherService.getForecast(event!.location!.coordinates.lat, event!.location!.coordinates.lon, startDate, endDate);
+        if (isCancelled) return;
+        setWeatherData(forecast);
+      } catch (e: any) {
+        if (isCancelled) return;
+        setWeatherError('Failed to load weather');
+      } finally {
+        if (!isCancelled) setIsWeatherLoading(false);
+      }
+    }
+    fetchWeather();
+    return () => { isCancelled = true; };
+  }, [isWeatherEligible, event]);
+
+  useEffect(() => {
+    if (!weatherData || !eventDateTime) {
+      setSelectedForecast(null);
+      return;
+    }
+    // Data shape now:
+    // { location: { lat, lon, name }, dateRange: { start, end }, daily: [...], hourly: [...] }
+    let best: any = null;
+    if (Array.isArray(weatherData.hourly) && weatherData.hourly.length > 0) {
+      const target = eventDateTime.getTime();
+      best = weatherData.hourly.reduce((acc: any, cur: any) => {
+        const tsStr = cur.time;
+        const ts = tsStr ? new Date(tsStr).getTime() : 0;
+        if (!ts) return acc;
+        if (!acc) return cur;
+        const prevStr = acc.time;
+        const prevTs = prevStr ? new Date(prevStr).getTime() : 0;
+        return Math.abs(ts - target) < Math.abs(prevTs - target) ? cur : acc;
+      }, null);
+    } else if (Array.isArray(weatherData.daily) && weatherData.daily.length > 0) {
+      const eventDay = new Date(eventDateTime);
+      eventDay.setHours(0, 0, 0, 0);
+      best = weatherData.daily.find((d: any) => {
+        const day = new Date(d.date);
+        day.setHours(0, 0, 0, 0);
+        return day.getTime() === eventDay.getTime();
+      }) || weatherData.daily[0];
+    }
+    setSelectedForecast(best);
+  }, [weatherData, eventDateTime]);
+
+  function renderForecastRow() {
+    const isHourly = typeof selectedForecast?.temperature === 'number' || typeof selectedForecast?.time === 'string';
+    const temp = isHourly ? selectedForecast?.temperature : undefined;
+    const maxTemp = !isHourly ? selectedForecast?.maxTemp : undefined;
+    const minTemp = !isHourly ? selectedForecast?.minTemp : undefined;
+    const desc = selectedForecast?.weatherDescription;
+    const pop = selectedForecast?.precipitationProbability;
+    const humidity = selectedForecast?.humidity;
+    const wind = selectedForecast?.windSpeed;
+
+    return (
+      <View style={styles.weatherRow}>
+        <View style={styles.weatherIconCircle}>
+          <FontAwesome5 name="cloud-sun" size={16} color="#60a5fa" />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.infoText}>
+            {typeof temp === 'number' && `${Math.round(temp)}°`}
+            {typeof temp !== 'number' && typeof maxTemp === 'number' && typeof minTemp === 'number' && `H ${Math.round(maxTemp)}° / L ${Math.round(minTemp)}°`}
+            {desc ? ` • ${String(desc).charAt(0).toUpperCase()}${String(desc).slice(1)}` : ''}
+          </Text>
+          {(typeof pop !== 'undefined' || typeof humidity !== 'undefined' || typeof wind !== 'undefined') && (
+            <Text style={[styles.infoText, { color: '#a1a1aa', fontSize: 14 }]}>
+              {typeof pop !== 'undefined' ? `Precip ${Math.round(pop)}%` : ''}
+              {typeof pop !== 'undefined' && typeof humidity !== 'undefined' ? ' • ' : ''}
+              {typeof humidity !== 'undefined' ? `Humidity ${Math.round(humidity)}%` : ''}
+              {(typeof pop !== 'undefined' || typeof humidity !== 'undefined') && typeof wind !== 'undefined' ? ' • ' : ''}
+              {typeof wind !== 'undefined' ? `Wind ${Math.round(wind)} km/h` : ''}
+            </Text>
+          )}
+          {!!weatherData?.location?.name && (
+            <Text style={[styles.infoText, { color: '#9ca3af', fontSize: 13 }]}>
+              {typeof weatherData.location.name === 'string' ? weatherData.location.name : JSON.stringify(weatherData.location.name)}
+            </Text>
+          )}
+        </View>
+      </View>
+    );
+  }
+
   const handleRSVP = (status: 'Yes' | 'No' | 'Maybe') => {
     setRsvpStatus(status);
     Alert.alert(
@@ -57,10 +191,16 @@ export default function EventDetail() {
     );
   };
 
+  const handleToggleTodo = (index: number) => {
+    if (!event.todoItems) return;
+    const updated = [...event.todoItems];
+    updated[index] = { ...updated[index], completed: !updated[index].completed };
+  };
+
   const handleShare = async () => {
     try {
       await Share.share({
-        message: `Check out this event: ${event.title}\n\nDate: ${event.date}\nTime: ${formatTime(event.startTime)} - ${formatTime(event.endTime)}\nLocation: ${event.location}\n\n${event.description}`,
+        message: `Check out this event: ${event.title}\n\nDate: ${event.startDate}\nTime: ${formatTime(event.startTime)} - ${formatTime(event.endTime)}\nLocation: ${event.location.address}\n\n${event.description}`,
         title: event.title,
       });
     } catch (error) {
@@ -91,7 +231,7 @@ export default function EventDetail() {
     }
   };
 
-  const getRsvpColor = (status: string | null) => {
+  const getRsvpColor = (status: 'Yes' | 'No' | 'Maybe' | null | undefined) => {
     switch (status) {
       case 'Yes': return '#10b981';
       case 'No': return '#ef4444';
@@ -100,7 +240,7 @@ export default function EventDetail() {
     }
   };
 
-  const getRsvpIcon = (status: string | null) => {
+  const getRsvpIcon = (status: 'Yes' | 'No' | 'Maybe' | null | undefined) => {
     switch (status) {
       case 'Yes': return 'check-circle';
       case 'No': return 'times-circle';
@@ -121,7 +261,7 @@ export default function EventDetail() {
           <Pressable onPress={handleShare} style={styles.shareButton}>
             <FontAwesome5 name="share" size={20} color="#ffffff" />
           </Pressable>
-          {event.createdBy === user?.id && (
+          {event.organizer === user?.id && (
             <Pressable 
               onPress={() => router.push({
                 pathname: '/(app)/event-config',
@@ -141,11 +281,15 @@ export default function EventDetail() {
         contentContainerStyle={styles.scrollContent}
       >
         {/* Event Cover Image */}
-        <Image
-          source={{ uri: event.coverImage }}
-          style={styles.coverImage}
-          resizeMode="cover"
-        />
+        {hasValidPoster(event.poster) && (
+          <Image
+            source={{ 
+              uri: getPosterUrl(event.poster)!
+            }}
+            style={styles.coverImage}
+            resizeMode="cover"
+          />
+        )}
 
         {/* Event Content */}
         <View style={styles.content}>
@@ -161,7 +305,7 @@ export default function EventDetail() {
             <View style={styles.sectionContent}>
               <View style={styles.infoRow}>
                 <FontAwesome5 name="calendar-day" size={16} color="#71717a" />
-                <Text style={styles.infoText}>{event.date}</Text>
+                <Text style={styles.infoText}>{event.startDate}</Text>
               </View>
               <View style={styles.infoRow}>
                 <FontAwesome5 name="clock" size={16} color="#71717a" />
@@ -179,7 +323,7 @@ export default function EventDetail() {
               <Text style={styles.sectionTitle}>Location</Text>
             </View>
             <View style={styles.sectionContent}>
-              <Text style={styles.locationText}>{event.location}</Text>
+              <Text style={styles.locationText}>{event.location.address}</Text>
             </View>
           </View>
 
@@ -254,6 +398,73 @@ export default function EventDetail() {
             </View>
           </View>
 
+          {/* Weather Section */}
+          {event.hasWeather && (
+            <View style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <FontAwesome5 name="cloud" size={20} color="#60a5fa" />
+                <Text style={styles.sectionTitle}>Weather</Text>
+              </View>
+              <View style={styles.sectionContent}>
+                {!isWeatherEligible && (
+                  <Text style={styles.infoText}>Weather forecast available within 7 days of the event and requires coordinates.</Text>
+                )}
+                {isWeatherEligible && isWeatherLoading && (
+                  <Text style={styles.infoText}>Loading forecast…</Text>
+                )}
+                {isWeatherEligible && weatherError && (
+                  <Text style={[styles.infoText, { color: '#ef4444' }]}>{weatherError}</Text>
+                )}
+                {isWeatherEligible && !isWeatherLoading && !weatherError && selectedForecast && renderForecastRow()}
+              </View>
+            </View>
+          )}
+
+          {/* To-do List Section */}
+          {!!event.hasTodoList && (event.todoItems?.length ?? 0) > 0 && (
+            <View style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <FontAwesome5 name="tasks" size={20} color="#22c55e" />
+                <Text style={styles.sectionTitle}>To-do List</Text>
+              </View>
+              <View style={styles.sectionContent}>
+                {event.todoItems!.map((item, idx) => (
+                  <View key={item.id || String(idx)} style={styles.todoRow}>
+                    <View style={[styles.todoCheckbox, item.completed && styles.todoCheckboxChecked]}>
+                      {item.completed && <Text style={styles.todoCheckmark}>✓</Text>}
+                    </View>
+                    <Text style={[styles.infoText, item.completed && { textDecorationLine: 'line-through', color: '#9ca3af' }]}>
+                      {item.text}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          )}
+
+          {/* Image Album Section */}
+          {!!event.hasImageAlbum && (
+            <View style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <FontAwesome5 name="images" size={20} color="#38bdf8" />
+                <Text style={styles.sectionTitle}>Image Album</Text>
+              </View>
+              <View style={styles.sectionContent}>
+                <Text style={styles.infoText}>Guests can upload and view photos for this event.</Text>
+                <View style={styles.albumActions}>
+                  <Pressable style={styles.secondaryButton} onPress={() => Alert.alert('Coming soon', 'Image album feature is under development.') }>
+                    <FontAwesome5 name="upload" size={16} color="#3b82f6" />
+                    <Text style={styles.secondaryButtonText}>Upload Photo</Text>
+                  </Pressable>
+                  <Pressable style={styles.secondaryButton} onPress={() => Alert.alert('Coming soon', 'Image album feature is under development.') }>
+                    <FontAwesome5 name="images" size={16} color="#3b82f6" />
+                    <Text style={styles.secondaryButtonText}>View Album</Text>
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+          )}
+
           {/* RSVP Section */}
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
@@ -274,7 +485,7 @@ export default function EventDetail() {
                   onPress={() => handleRSVP(status)}
                 >
                   <FontAwesome5 
-                    name={getRsvpIcon(status)} 
+                    name={getRsvpIcon(status as 'Yes' | 'No' | 'Maybe')} 
                     size={16} 
                     color="#ffffff" 
                   />
@@ -428,6 +639,21 @@ const styles = StyleSheet.create({
     gap: 12,
     marginTop: 8,
   },
+  weatherRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  weatherIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#0b1220',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#1f2937',
+  },
   primaryButton: {
     backgroundColor: '#3b82f6',
     flexDirection: 'row',
@@ -459,6 +685,36 @@ const styles = StyleSheet.create({
     color: '#3b82f6',
     fontSize: 16,
     fontWeight: '600',
+  },
+  albumActions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 8,
+  },
+  todoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 8,
+  },
+  todoCheckbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: '#3f3f46',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'transparent',
+  },
+  todoCheckboxChecked: {
+    backgroundColor: '#22c55e',
+    borderColor: '#22c55e',
+  },
+  todoCheckmark: {
+    color: '#111827',
+    fontSize: 12,
+    fontWeight: '900',
   },
   errorContainer: {
     flex: 1,
