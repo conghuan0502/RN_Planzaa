@@ -21,7 +21,9 @@ import { apiService } from '../../services/api';
 interface ProfileUpdateData {
   name: string;
   email: string;
+  currentPassword?: string;
   password?: string;
+  confirmPassword?: string;
   dateOfBirth?: string;
 }
 
@@ -34,7 +36,9 @@ export default function ProfileUpdate() {
   const [formData, setFormData] = useState<ProfileUpdateData>({
     name: user?.name || '',
     email: user?.email || '',
+    currentPassword: '',
     password: '',
+    confirmPassword: '',
     dateOfBirth: user?.dateOfBirth || '',
   });
 
@@ -95,9 +99,32 @@ export default function ProfileUpdate() {
       return false;
     }
 
-    if (formData.password && formData.password.length < 6) {
-      Alert.alert('Error', 'Password must be at least 6 characters long');
-      return false;
+    // If user wants to change password, validate all password fields
+    if (formData.password || formData.currentPassword || formData.confirmPassword) {
+      if (!formData.currentPassword) {
+        Alert.alert('Error', 'Current password is required to change password');
+        return false;
+      }
+
+      if (!formData.password) {
+        Alert.alert('Error', 'New password is required');
+        return false;
+      }
+
+      if (formData.password.length < 6) {
+        Alert.alert('Error', 'New password must be at least 6 characters long');
+        return false;
+      }
+
+      if (!formData.confirmPassword) {
+        Alert.alert('Error', 'Please confirm your new password');
+        return false;
+      }
+
+      if (formData.password !== formData.confirmPassword) {
+        Alert.alert('Error', 'New password and confirmation do not match');
+        return false;
+      }
     }
 
     return true;
@@ -113,7 +140,8 @@ export default function ProfileUpdate() {
         email: formData.email.trim(),
       };
 
-      if (formData.password) {
+      if (formData.password && formData.currentPassword) {
+        updateData.currentPassword = formData.currentPassword;
         updateData.password = formData.password;
       }
 
@@ -169,18 +197,18 @@ export default function ProfileUpdate() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
-        {/* Header */}
-        <View style={styles.header}>
-          <Pressable style={styles.backButton} onPress={() => router.back()}>
-            <FontAwesome5 name="arrow-left" size={20} color="#ffffff" />
-          </Pressable>
-          <Text style={styles.headerTitle}>Update Profile</Text>
-          <View style={styles.placeholder} />
-        </View>
+      {/* Header */}
+      <View style={styles.header}>
+        <Pressable style={styles.backButton} onPress={() => router.back()}>
+          <FontAwesome5 name="arrow-left" size={20} color="#ffffff" />
+        </Pressable>
+        <Text style={styles.headerTitle}>Update Profile</Text>
+        <View style={styles.placeholder} />
+      </View>
 
-        {/* Avatar Section */}
-        <View style={styles.avatarSection}>
+      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+        {/* Hero Section */}
+        <View style={styles.heroSection}>
           <View style={styles.avatarContainer}>
             <Image
               source={{
@@ -192,63 +220,149 @@ export default function ProfileUpdate() {
               <FontAwesome5 name="camera" size={16} color="#ffffff" />
             </Pressable>
           </View>
-          <Text style={styles.avatarLabel}>Tap to change photo</Text>
+          <Text style={styles.heroTitle}>Edit Your Profile</Text>
+          <Text style={styles.heroDescription}>
+            Update your personal information and account settings
+          </Text>
         </View>
 
-        {/* Form Section */}
-        <View style={styles.formSection}>
-          {/* Name Input */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Name</Text>
-            <TextInput
-              style={styles.textInput}
-              value={formData.name}
-              onChangeText={(value) => handleInputChange('name', value)}
-              placeholder="Enter your name"
-              placeholderTextColor="#71717a"
-              autoCapitalize="words"
-            />
+        {/* Basic Information Section */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Basic Information</Text>
+
+          <View style={styles.inputCard}>
+            <View style={styles.inputIconContainer}>
+              <FontAwesome5 name="user" size={16} color="#3b82f6" />
+            </View>
+            <View style={styles.inputContent}>
+              <Text style={styles.inputLabel}>Name</Text>
+              <TextInput
+                style={styles.textInput}
+                value={formData.name}
+                onChangeText={(value) => handleInputChange('name', value)}
+                placeholder="Enter your name"
+                placeholderTextColor="#71717a"
+                autoCapitalize="words"
+              />
+            </View>
           </View>
 
-          {/* Email Input */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Email</Text>
-            <TextInput
-              style={styles.textInput}
-              value={formData.email}
-              onChangeText={(value) => handleInputChange('email', value)}
-              placeholder="Enter your email"
-              placeholderTextColor="#71717a"
-              keyboardType="email-address"
-              autoCapitalize="none"
-            />
+          <View style={styles.inputCard}>
+            <View style={styles.inputIconContainer}>
+              <FontAwesome5 name="envelope" size={16} color="#10b981" />
+            </View>
+            <View style={styles.inputContent}>
+              <Text style={styles.inputLabel}>Email</Text>
+              <TextInput
+                style={styles.textInput}
+                value={formData.email}
+                onChangeText={(value) => handleInputChange('email', value)}
+                placeholder="Enter your email"
+                placeholderTextColor="#71717a"
+                keyboardType="email-address"
+                autoCapitalize="none"
+              />
+            </View>
           </View>
 
-          {/* Password Input */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>New Password (optional)</Text>
-            <TextInput
-              style={styles.textInput}
-              value={formData.password}
-              onChangeText={(value) => handleInputChange('password', value)}
-              placeholder="Enter new password"
-              placeholderTextColor="#71717a"
-              secureTextEntry
-            />
+          <View style={styles.inputCard}>
+            <View style={styles.inputIconContainer}>
+              <FontAwesome5 name="calendar" size={16} color="#f59e0b" />
+            </View>
+            <View style={styles.inputContent}>
+              <Text style={styles.inputLabel}>Date of Birth</Text>
+              <Pressable
+                style={styles.dateInputButton}
+                onPress={() => setShowDatePicker(true)}
+              >
+                <Text style={[styles.dateText, !formData.dateOfBirth && styles.placeholderText]}>
+                  {formatDate(formData.dateOfBirth)}
+                </Text>
+                <FontAwesome5 name="chevron-right" size={14} color="#71717a" />
+              </Pressable>
+            </View>
+          </View>
+        </View>
+
+        {/* Security Section */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Security</Text>
+
+          <View style={styles.inputCard}>
+            <View style={styles.inputIconContainer}>
+              <FontAwesome5 name="lock" size={16} color="#ef4444" />
+            </View>
+            <View style={styles.inputContent}>
+              <Text style={styles.inputLabel}>Current Password</Text>
+              <TextInput
+                style={styles.textInput}
+                value={formData.currentPassword}
+                onChangeText={(value) => handleInputChange('currentPassword', value)}
+                placeholder="Enter current password"
+                placeholderTextColor="#71717a"
+                secureTextEntry
+                autoCapitalize="none"
+              />
+              <Text style={styles.inputHint}>Required only if changing password</Text>
+            </View>
           </View>
 
-          {/* Date of Birth Input */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Date of Birth</Text>
-            <Pressable
-              style={styles.dateInput}
-              onPress={() => setShowDatePicker(true)}
-            >
-              <Text style={[styles.dateText, !formData.dateOfBirth && styles.placeholderText]}>
-                {formatDate(formData.dateOfBirth)}
+          <View style={styles.inputCard}>
+            <View style={styles.inputIconContainer}>
+              <FontAwesome5 name="key" size={16} color="#8b5cf6" />
+            </View>
+            <View style={styles.inputContent}>
+              <Text style={styles.inputLabel}>New Password</Text>
+              <TextInput
+                style={styles.textInput}
+                value={formData.password}
+                onChangeText={(value) => handleInputChange('password', value)}
+                placeholder="Enter new password"
+                placeholderTextColor="#71717a"
+                secureTextEntry
+                autoCapitalize="none"
+              />
+              <Text style={styles.inputHint}>Leave blank to keep current password</Text>
+            </View>
+          </View>
+
+          <View style={styles.inputCard}>
+            <View style={styles.inputIconContainer}>
+              <FontAwesome5 name="check-circle" size={16} color="#06b6d4" />
+            </View>
+            <View style={styles.inputContent}>
+              <Text style={styles.inputLabel}>Confirm New Password</Text>
+              <TextInput
+                style={styles.textInput}
+                value={formData.confirmPassword}
+                onChangeText={(value) => handleInputChange('confirmPassword', value)}
+                placeholder="Confirm new password"
+                placeholderTextColor="#71717a"
+                secureTextEntry
+                autoCapitalize="none"
+              />
+            </View>
+          </View>
+        </View>
+
+        {/* Info Section */}
+        <View style={styles.infoSection}>
+          <View style={styles.infoCard}>
+            <FontAwesome5 name="info-circle" size={16} color="#3b82f6" />
+            <View style={styles.infoContent}>
+              <Text style={styles.infoText}>
+                Your profile information is private and will only be shared with event participants when you join or create events.
               </Text>
-              <FontAwesome5 name="calendar" size={16} color="#71717a" />
-            </Pressable>
+            </View>
+          </View>
+
+          <View style={styles.infoCard}>
+            <FontAwesome5 name="shield-alt" size={16} color="#10b981" />
+            <View style={styles.infoContent}>
+              <Text style={styles.infoText}>
+                We use industry-standard encryption to protect your password and personal information.
+              </Text>
+            </View>
           </View>
         </View>
 
@@ -262,7 +376,10 @@ export default function ProfileUpdate() {
             {isLoading ? (
               <ActivityIndicator color="#ffffff" />
             ) : (
-              <Text style={styles.updateButtonText}>Update Profile</Text>
+              <>
+                <Text style={styles.updateButtonText}>Save Changes</Text>
+                <FontAwesome5 name="check" size={16} color="#ffffff" />
+              </>
             )}
           </Pressable>
         </View>
@@ -285,10 +402,7 @@ export default function ProfileUpdate() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#18181b',
-  },
-  scrollView: {
-    flex: 1,
+    backgroundColor: '#0f0f0f',
   },
   header: {
     flexDirection: 'row',
@@ -296,6 +410,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 20,
     paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#27272a',
   },
   backButton: {
     width: 40,
@@ -305,72 +421,122 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 18,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#ffffff',
   },
   placeholder: {
     width: 40,
   },
-  avatarSection: {
+  scrollView: {
+    flex: 1,
+  },
+  heroSection: {
     alignItems: 'center',
-    paddingVertical: 32,
+    paddingVertical: 40,
+    paddingHorizontal: 20,
   },
   avatarContainer: {
     position: 'relative',
-    marginBottom: 12,
+    marginBottom: 24,
   },
   avatar: {
     width: 120,
     height: 120,
     borderRadius: 60,
+    borderWidth: 4,
+    borderColor: '#27272a',
   },
   avatarEditButton: {
     position: 'absolute',
     bottom: 0,
     right: 0,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: '#3b82f6',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 3,
-    borderColor: '#18181b',
+    borderColor: '#0f0f0f',
   },
-  avatarLabel: {
-    fontSize: 14,
-    color: '#71717a',
+  heroTitle: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: '#ffffff',
+    marginBottom: 12,
+    textAlign: 'center',
   },
-  formSection: {
+  heroDescription: {
+    fontSize: 16,
+    color: '#a1a1aa',
+    textAlign: 'center',
+    lineHeight: 24,
+    maxWidth: 340,
+  },
+  section: {
     paddingHorizontal: 20,
     marginBottom: 32,
   },
-  inputGroup: {
-    marginBottom: 24,
+  sectionTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#ffffff',
+    marginBottom: 20,
+    letterSpacing: -0.3,
+  },
+  inputCard: {
+    flexDirection: 'row',
+    backgroundColor: '#18181b',
+    padding: 20,
+    borderRadius: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#27272a',
+    gap: 16,
+  },
+  inputIconContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#27272a',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+  },
+  inputContent: {
+    flex: 1,
+    gap: 8,
   },
   inputLabel: {
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 14,
+    fontWeight: '700',
     color: '#ffffff',
-    marginBottom: 8,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   textInput: {
-    backgroundColor: '#27272a',
+    backgroundColor: '#0f0f0f',
     borderRadius: 12,
     paddingHorizontal: 16,
-    paddingVertical: 16,
+    paddingVertical: 14,
     fontSize: 16,
     color: '#ffffff',
     borderWidth: 1,
-    borderColor: '#3f3f46',
+    borderColor: '#27272a',
   },
-  dateInput: {
-    backgroundColor: '#27272a',
+  inputHint: {
+    fontSize: 12,
+    color: '#71717a',
+    marginTop: 2,
+    lineHeight: 16,
+  },
+  dateInputButton: {
+    backgroundColor: '#0f0f0f',
     borderRadius: 12,
     paddingHorizontal: 16,
-    paddingVertical: 16,
+    paddingVertical: 14,
     borderWidth: 1,
-    borderColor: '#3f3f46',
+    borderColor: '#27272a',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -382,23 +548,59 @@ const styles = StyleSheet.create({
   placeholderText: {
     color: '#71717a',
   },
+  infoSection: {
+    paddingHorizontal: 20,
+    marginBottom: 32,
+    gap: 16,
+  },
+  infoCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    backgroundColor: '#18181b',
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#27272a',
+  },
+  infoContent: {
+    flex: 1,
+  },
+  infoText: {
+    fontSize: 14,
+    color: '#a1a1aa',
+    lineHeight: 20,
+  },
   buttonSection: {
     paddingHorizontal: 20,
     marginBottom: 32,
   },
   updateButton: {
     backgroundColor: '#3b82f6',
-    borderRadius: 12,
-    paddingVertical: 16,
+    borderRadius: 16,
+    paddingVertical: 18,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 10,
+    shadowColor: '#3b82f6',
+    shadowOffset: {
+      width: 0,
+      height: 4,
+    },
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    elevation: 8,
   },
   updateButtonDisabled: {
-    backgroundColor: '#6b7280',
+    backgroundColor: '#27272a',
+    shadowOpacity: 0,
+    elevation: 0,
   },
   updateButtonText: {
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#ffffff',
+    letterSpacing: 0.3,
   },
 });

@@ -1,39 +1,66 @@
 import React, { useState, useCallback } from 'react';
-import { StyleSheet, Text, View, ScrollView, Pressable, RefreshControl } from 'react-native';
+import { StyleSheet, Text, View, ScrollView, Pressable, RefreshControl, ActivityIndicator, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useNotifications, Notification } from '../../contexts/NotificationContext';
+import { NOTIFICATION_TYPE_MAP, NotificationTypeKey } from '../../types/notification';
 
 export default function NotificationsScreen() {
   const [refreshing, setRefreshing] = useState(false);
-  const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications();
+  const { 
+    notifications, 
+    unreadCount, 
+    markAsRead, 
+    markAllAsRead, 
+    loadNotifications, 
+    loadMoreNotifications,
+    isLoading,
+    error,
+    hasMore,
+    clearError
+  } = useNotifications();
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      // Simulate API call to refresh notifications
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      // In a real app, you would fetch notifications from your API
+      await loadNotifications(true);
+    } catch (error) {
+      console.error('Error refreshing notifications:', error);
     } finally {
       setRefreshing(false);
     }
-  }, []);
+  }, [loadNotifications]);
+
+  const handleLoadMore = useCallback(async () => {
+    if (hasMore && !isLoading) {
+      try {
+        await loadMoreNotifications();
+      } catch (error) {
+        console.error('Error loading more notifications:', error);
+      }
+    }
+  }, [hasMore, isLoading, loadMoreNotifications]);
+
+  const handleRetry = useCallback(async () => {
+    clearError();
+    await loadNotifications(true);
+  }, [clearError, loadNotifications]);
 
   const handleNotificationPress = useCallback((notification: Notification) => {
-    // Mark as read
+    // Mark as read only - no navigation
     markAsRead(notification.id);
-    
-    // Navigate based on notification type
-    if (notification.eventId) {
-      router.push({
-        pathname: '/(app)/event-detail',
-        params: { eventId: notification.eventId }
-      });
-    } else if (notification.actionUrl) {
-      // Handle custom action URLs
-      router.push(notification.actionUrl as any);
-    }
+
+    // Navigation disabled - user can view notification without being redirected
+    // If you want to re-enable navigation in the future, uncomment below:
+    // if (notification.eventId) {
+    //   router.push({
+    //     pathname: '/(app)/event-detail',
+    //     params: { eventId: notification.eventId }
+    //   });
+    // } else if (notification.actionUrl) {
+    //   router.push(notification.actionUrl as any);
+    // }
   }, [markAsRead]);
 
   const formatTimestamp = useCallback((timestamp: Date) => {
@@ -50,33 +77,36 @@ export default function NotificationsScreen() {
   }, []);
 
   const getNotificationIcon = (type: Notification['type']) => {
-    switch (type) {
-      case 'event':
-        return { name: 'calendar-plus', color: '#3b82f6' };
-      case 'rsvp':
-        return { name: 'check-circle', color: '#10b981' };
-      case 'reminder':
-        return { name: 'bell', color: '#f59e0b' };
-      case 'system':
-        return { name: 'info-circle', color: '#8b5cf6' };
-      default:
-        return { name: 'bell', color: '#71717a' };
-    }
+    // Map our local notification types to the closest API notification types
+    const typeMapping: Record<Notification['type'], NotificationTypeKey> = {
+      'event': 'event_created',
+      'rsvp': 'rsvp_confirmed',
+      'reminder': 'event_reminder_24h',
+      'system': 'system'
+    };
+    
+    const apiType = typeMapping[type] || 'system';
+    const typeInfo = NOTIFICATION_TYPE_MAP[apiType];
+    
+    return { 
+      name: typeInfo.icon as any, 
+      color: typeInfo.color 
+    };
   };
 
   const getNotificationBackground = (type: Notification['type']) => {
-    switch (type) {
-      case 'event':
-        return '#1e3a8a';
-      case 'rsvp':
-        return '#064e3b';
-      case 'reminder':
-        return '#78350f';
-      case 'system':
-        return '#581c87';
-      default:
-        return '#374151';
-    }
+    // Map our local notification types to the closest API notification types
+    const typeMapping: Record<Notification['type'], NotificationTypeKey> = {
+      'event': 'event_created',
+      'rsvp': 'rsvp_confirmed',
+      'reminder': 'event_reminder_24h',
+      'system': 'system'
+    };
+    
+    const apiType = typeMapping[type] || 'system';
+    const typeInfo = NOTIFICATION_TYPE_MAP[apiType];
+    
+    return typeInfo.background;
   };
 
   return (
@@ -92,12 +122,6 @@ export default function NotificationsScreen() {
               <Text style={styles.markAllReadText}>Mark all read</Text>
             </Pressable>
           )}
-          <Pressable 
-            style={styles.settingsButton} 
-            onPress={() => router.push('/(app)/notification-settings')}
-          >
-            <FontAwesome5 name="cog" size={16} color="#71717a" />
-          </Pressable>
         </View>
       </View>
 
@@ -112,8 +136,31 @@ export default function NotificationsScreen() {
             colors={["#ffffff"]}
           />
         }
+        onScroll={({ nativeEvent }) => {
+          const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
+          const isCloseToBottom = layoutMeasurement.height + contentOffset.y >= contentSize.height - 20;
+          
+          if (isCloseToBottom && hasMore && !isLoading) {
+            handleLoadMore();
+          }
+        }}
+        scrollEventThrottle={400}
       >
-        {notifications.length === 0 ? (
+        {error ? (
+          <View style={styles.errorState}>
+            <FontAwesome5 name="exclamation-triangle" size={48} color="#ef4444" />
+            <Text style={styles.errorTitle}>Failed to Load Notifications</Text>
+            <Text style={styles.errorText}>{error}</Text>
+            <Pressable style={styles.retryButton} onPress={handleRetry}>
+              <Text style={styles.retryButtonText}>Try Again</Text>
+            </Pressable>
+          </View>
+        ) : isLoading && notifications.length === 0 ? (
+          <View style={styles.loadingState}>
+            <ActivityIndicator size="large" color="#3b82f6" />
+            <Text style={styles.loadingText}>Loading notifications...</Text>
+          </View>
+        ) : notifications.length === 0 ? (
           <View style={styles.emptyState}>
             <FontAwesome5 name="bell-slash" size={48} color="#71717a" />
             <Text style={styles.emptyStateTitle}>No Notifications</Text>
@@ -171,6 +218,19 @@ export default function NotificationsScreen() {
                 </Pressable>
               );
             })}
+            
+            {isLoading && notifications.length > 0 && (
+              <View style={styles.loadingMore}>
+                <ActivityIndicator size="small" color="#3b82f6" />
+                <Text style={styles.loadingMoreText}>Loading more...</Text>
+              </View>
+            )}
+            
+            {!hasMore && notifications.length > 0 && (
+              <View style={styles.endOfList}>
+                <Text style={styles.endOfListText}>You've reached the end</Text>
+              </View>
+            )}
           </View>
         )}
       </ScrollView>
@@ -319,5 +379,67 @@ const styles = StyleSheet.create({
   chevron: {
     alignSelf: 'center',
     marginTop: 8,
+  },
+  errorState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 80,
+    paddingHorizontal: 40,
+  },
+  errorTitle: {
+    fontSize: 20,
+    fontWeight: '600',
+    color: '#ef4444',
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  errorText: {
+    fontSize: 16,
+    color: '#71717a',
+    textAlign: 'center',
+    lineHeight: 24,
+    marginBottom: 24,
+  },
+  retryButton: {
+    backgroundColor: '#3b82f6',
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 8,
+  },
+  retryButtonText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  loadingState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 80,
+    paddingHorizontal: 40,
+  },
+  loadingText: {
+    fontSize: 16,
+    color: '#71717a',
+    marginTop: 16,
+  },
+  loadingMore: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 20,
+    gap: 8,
+  },
+  loadingMoreText: {
+    fontSize: 14,
+    color: '#71717a',
+  },
+  endOfList: {
+    alignItems: 'center',
+    paddingVertical: 20,
+  },
+  endOfListText: {
+    fontSize: 14,
+    color: '#71717a',
+    fontStyle: 'italic',
   },
 });

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1072560085055",
+    "project_id": "planzaa-1bc8c",
+    "storage_bucket": "planzaa-1bc8c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1072560085055:android:b8faccfa6ab7838bcb008a",
+        "android_client_info": {
+          "package_name": "com.planzaa.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDeq3hgj08AhLI87wNUo0CedBxr8-S_J2E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

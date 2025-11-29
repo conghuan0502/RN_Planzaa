@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, TextInput, ScrollView, Image, ActivityIndicator } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
-import { useSpotifyAuth } from '../hooks';
+import { useSpotifyAuth } from '../../hooks';
 import { SpotifyLoginButton } from './SpotifyLoginButton';
-import { spotifyService } from '../services/spotify';
-import { SpotifyPlaylist } from '../types/event';
+import { spotifyService } from '../../services/spotify';
+import { SpotifyPlaylist } from '../../types/event';
 
 interface SpotifyPlaylistSelectorProps {
   selectedPlaylist?: SpotifyPlaylist;
@@ -205,9 +205,10 @@ export function SpotifyPlaylistSelector({ selectedPlaylist, onPlaylistSelect }: 
               </TouchableOpacity>
             </View>
           ) : (
-            <ScrollView 
+            <ScrollView
               style={styles.playlistList}
-              showsVerticalScrollIndicator={false}
+              showsVerticalScrollIndicator={true}
+              nestedScrollEnabled={true}
             >
               {filteredPlaylists.map((item) => (
                 <TouchableOpacity 
@@ -316,7 +317,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#18181b',
     borderRadius: 12,
     marginTop: 12,
-    maxHeight: 400,
+    maxHeight: 500,
   },
   modalHeader: {
     flexDirection: 'row',
@@ -373,7 +374,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   playlistList: {
-    maxHeight: 300,
+    height: 350,
   },
   playlistItem: {
     flexDirection: 'row',

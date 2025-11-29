@@ -10,12 +10,15 @@ interface EventContextType {
   getEvents: () => Event[];
   getRecentEvents: (limit?: number) => Event[];
   getUpcomingEvents: (limit?: number) => Event[];
+  getPastEvents: (limit?: number) => Event[];
+  getJoinedEvents: (limit?: number) => Event[];
   getEventsByUser: (userId: string) => Event[];
   getNewEvents: (limit?: number) => Event[];
-  refreshEvents: () => void;
+  refreshEvents: (force?: boolean) => Promise<void>;
   refreshUserEvents: () => Promise<void>;
   loadMoreEvents: () => Promise<void>;
   loadMoreUserEvents: () => Promise<void>;
+  joinEventByInviteLink: (inviteLink: string, status?: 'yes' | 'no' | 'maybe') => Promise<Event>;
   isNewEvent: (event: Event) => boolean;
   hasNewEvents: () => boolean;
   markEventAsSeen: (eventId: string) => void;
@@ -54,8 +57,14 @@ const sortEventsByDate = (events: Event[]): Event[] => {
 // Utility function to transform API event to frontend format
 const transformApiEvent = (apiEvent: any): Event => {
   console.log('🔄 Transforming API Event:', apiEvent._id || apiEvent.id);
-  console.log('📋 Raw API Event Data:', JSON.stringify(apiEvent, null, 2));
+  console.log('📋 Raw API Event Data - Event ID:', apiEvent._id || apiEvent.id);
   
+  // Debug: Log raw participants data
+  if (Array.isArray(apiEvent.participants) && apiEvent.participants.length > 0) {
+    console.log('🔍 transformApiEvent - Raw participants for event', apiEvent._id || apiEvent.id);
+    console.log('📊 Raw participants:', JSON.stringify(apiEvent.participants, null, 2));
+  }
+
   const transformedEvent = {
     _id: apiEvent._id,
     id: apiEvent._id || apiEvent.id,
@@ -66,9 +75,22 @@ const transformApiEvent = (apiEvent: any): Event => {
     startTime: apiEvent.startTime,
     endTime: apiEvent.endTime,
     location: apiEvent.location,
-    creator: apiEvent.creator,
-    organizer: apiEvent.creator?.name || 'Unknown',
-    participants: apiEvent.participants || [],
+    creator: typeof apiEvent.creator === 'string' ? { _id: apiEvent.creator, name: 'Unknown', email: '' } : apiEvent.creator,
+    organizer: typeof apiEvent.creator === 'string' ? apiEvent.creator : (apiEvent.creator?._id || 'Unknown'),
+    participants: Array.isArray(apiEvent.participants) ? apiEvent.participants.map((p: any) => {
+      // Preserve the actual RSVP status from the API
+      const participant = {
+        user: typeof p === 'string' ? { _id: p, name: 'Unknown', email: '' } : (p.user || p),
+        status: p.status || 'yes' as const,
+        joinedAt: p.joinedAt || new Date().toISOString()
+      };
+      console.log('👤 Transformed participant:', {
+        userId: typeof participant.user === 'string' ? participant.user : (participant.user?._id || participant.user?.id),
+        status: participant.status,
+        originalStatus: p.status
+      });
+      return participant;
+    }) : [],
     maxParticipants: apiEvent.maxParticipants,
     maxAttendees: apiEvent.maxParticipants,
     poster: apiEvent.poster,
@@ -78,13 +100,20 @@ const transformApiEvent = (apiEvent: any): Event => {
     rsvpRequired: apiEvent.rsvpRequired,
     rsvpOption: apiEvent.userParticipantStatus || null,
     dressCode: apiEvent.dressCode,
-    hasImageAlbum: apiEvent.imageAlbum && apiEvent.imageAlbum.length > 0,
-    hasWeather: !!apiEvent.weather,
-    hasTodoList: apiEvent.todoList && apiEvent.todoList.length > 0,
+    hasImageAlbum: apiEvent.isAlbumImageEnable !== undefined ? apiEvent.isAlbumImageEnable : (apiEvent.hasImageAlbum !== undefined ? apiEvent.hasImageAlbum : (apiEvent.imageAlbum && apiEvent.imageAlbum.length > 0)),
+    hasWeather: apiEvent.hasWeather !== undefined ? apiEvent.hasWeather : !!apiEvent.weather,
+    hasTodoList: apiEvent.hasTodoList !== undefined ? apiEvent.hasTodoList : (apiEvent.todoList && apiEvent.todoList.length > 0),
     todoItems: apiEvent.todoList || [],
     todoList: apiEvent.todoList || [],
     spotifyPlaylist: apiEvent.spotifyPlaylist,
-    attendees: apiEvent.participants || [],
+    attendees: Array.isArray(apiEvent.participants) ? apiEvent.participants.map((p: any) => ({
+      id: typeof p === 'string' ? p : p._id || p.id,
+      userId: typeof p === 'string' ? p : (p._id || p.id),
+      userName: typeof p === 'string' ? 'Unknown' : (p.name || 'Unknown'),
+      userEmail: typeof p === 'string' ? '' : (p.email || ''),
+      rsvpStatus: 'Yes' as const,
+      rsvpDate: new Date().toISOString()
+    })) : [],
     inviteLink: apiEvent.inviteLink,
     weather: apiEvent.weather,
     imageAlbum: apiEvent.imageAlbum,
@@ -101,7 +130,7 @@ const transformApiEvent = (apiEvent: any): Event => {
     updatedAt: apiEvent.updatedAt
   };
   
-  console.log('✅ Transformed Event:', JSON.stringify(transformedEvent, null, 2));
+  console.log('✅ Transformed Event - ID:', transformedEvent.id, 'Title:', transformedEvent.title);
   return transformedEvent;
 };
 
@@ -191,8 +220,20 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
         return eventDate > now;
       })
       .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
-    
+
     return upcoming.slice(0, limit);
+  }, [events]);
+
+  const getPastEvents = useCallback((limit: number = 8) => {
+    const now = new Date();
+    const past = events
+      .filter(event => {
+        const eventDate = new Date(event.startDate);
+        return eventDate <= now;
+      })
+      .sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime());
+
+    return past.slice(0, limit);
   }, [events]);
 
   const getNewEvents = useCallback((limit: number = 5) => {
@@ -200,6 +241,12 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
       .filter(isNewEvent)
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .slice(0, limit);
+  }, [events]);
+
+  const getJoinedEvents = useCallback((limit: number = 8) => {
+    // Joined events are those where current user has a participant status exposed by the API
+    const joined = events.filter(e => typeof e.userParticipantStatus === 'string' && e.userParticipantStatus.length > 0);
+    return sortEventsByDate(joined).slice(0, limit);
   }, [events]);
 
   const getEventsByUser = useCallback((userId: string) => {
@@ -216,10 +263,10 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
     setEvents(prevEvents => [...prevEvents]);
   }, []);
 
-  const refreshEvents = useCallback(async () => {
-    // Throttle API calls - only allow one call per 5 seconds
+  const refreshEvents = useCallback(async (force: boolean = false) => {
+    // Throttle API calls - only allow one call per 5 seconds (unless forced)
     const now = Date.now();
-    if (now - lastFetchTime < 5000) {
+    if (!force && now - lastFetchTime < 5000) {
       console.log('🚫 Throttled: Events refresh called too soon, skipping');
       return;
     }
@@ -245,8 +292,8 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
       
       // Debug: Log API responses
       console.log('🔄 EventContext - API Response Debug:');
-      console.log('📊 My Events Response:', JSON.stringify(myEventsResponse, null, 2));
-      console.log('📊 Joined Events Response:', JSON.stringify(joinedEventsResponse, null, 2));
+      console.log('📊 My Events Count:', myEventsResponse.events?.length || 0);
+      console.log('📊 Joined Events Count:', joinedEventsResponse.events?.length || 0);
       console.log('🔄 Transformed My Events:', myEvents.length);
       console.log('🔄 Transformed Joined Events:', joinedEvents.length);
       
@@ -288,7 +335,7 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
       
       // Debug: Log user events response
       console.log('👤 EventContext - User Events Response:');
-      console.log('📊 User Events Response:', JSON.stringify(response, null, 2));
+      console.log('📊 User Events Count:', response.events?.length || 0);
       console.log('🔄 Transformed User Events:', transformedEvents.length);
       
       setUserEvents(transformedEvents);
@@ -357,22 +404,75 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
     }
   }, [currentUserPage, hasMoreUserEvents, loadingMore]);
 
+  const joinEventByInviteLink = useCallback(async (inviteLink: string, status?: 'yes' | 'no' | 'maybe'): Promise<Event> => {
+    try {
+      console.log('🔗 Joining event via invite link:', inviteLink);
+      const eventService = (await import('../services/eventService')).default;
+      const joinedEvent = await eventService.joinEventByInviteLink(inviteLink, status);
+
+      console.log('📥 Raw joined event response:', JSON.stringify(joinedEvent, null, 2));
+
+      // Transform the API response to frontend format
+      const transformedEvent = transformApiEvent(joinedEvent);
+
+      console.log('✨ Transformed event:', JSON.stringify(transformedEvent, null, 2));
+      console.log('📋 Event title:', transformedEvent?.title);
+
+      // Add the joined event to the events list
+      setEvents(prevEvents => {
+        const existingIndex = prevEvents.findIndex(e => e._id === transformedEvent._id);
+        if (existingIndex >= 0) {
+          // Update existing event
+          const updatedEvents = [...prevEvents];
+          updatedEvents[existingIndex] = transformedEvent;
+          return updatedEvents;
+        } else {
+          // Add new event
+          return [transformedEvent, ...prevEvents];
+        }
+      });
+
+      // Also add to user events if it's not already there
+      setUserEvents(prevUserEvents => {
+        const existingIndex = prevUserEvents.findIndex(e => e._id === transformedEvent._id);
+        if (existingIndex >= 0) {
+          // Update existing event
+          const updatedEvents = [...prevUserEvents];
+          updatedEvents[existingIndex] = transformedEvent;
+          return updatedEvents;
+        } else {
+          // Add new event
+          return [transformedEvent, ...prevUserEvents];
+        }
+      });
+
+      console.log('✅ Successfully joined event via invite link:', transformedEvent.title);
+      return transformedEvent;
+    } catch (error) {
+      console.error('❌ Failed to join event via invite link:', error);
+      throw error;
+    }
+  }, []);
+
   return (
     <EventContext.Provider value={{ 
       events, 
       userEvents,
       addEvent, 
       updateEvent, 
-      deleteEvent, 
-      getEvents, 
-      getRecentEvents, 
+      deleteEvent,
+      getEvents,
+      getRecentEvents,
       getUpcomingEvents,
+      getPastEvents,
+      getJoinedEvents,
       getEventsByUser,
       getNewEvents,
       refreshEvents,
       refreshUserEvents,
       loadMoreEvents,
       loadMoreUserEvents,
+      joinEventByInviteLink,
       isNewEvent,
       hasNewEvents,
       markEventAsSeen,

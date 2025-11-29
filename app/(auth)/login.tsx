@@ -1,19 +1,20 @@
-import { useState, useCallback } from 'react';
-import { 
-  View, 
-  Text, 
-  ScrollView, 
-  TouchableOpacity, 
-  KeyboardAvoidingView, 
-  Platform, 
+import { useState, useCallback, useEffect, useRef } from 'react';
+import {
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  KeyboardAvoidingView,
+  Platform,
   Alert,
   ActivityIndicator,
-  TextInput
+  TextInput,
+  Animated
 } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { useAuth } from '../../hooks/useAuth';
+import { useAuth } from '../../contexts/AuthContext';
 import { authStyles } from '../../styles/auth';
 
 interface LoginFormData {
@@ -41,7 +42,39 @@ export default function Login() {
   });
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const { signIn, isLoading, error } = useAuth();
+  const { signIn, isLoading } = useAuth();
+
+  // Animation values
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const slideAnim = useRef(new Animated.Value(30)).current;
+  const logoScale = useRef(new Animated.Value(0.8)).current;
+
+  // Initialize animations
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 800,
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 600,
+        useNativeDriver: true,
+      }),
+      Animated.spring(logoScale, {
+        toValue: 1,
+        tension: 50,
+        friction: 7,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, []);
+
+  // Debug: Log isLoading changes
+  useEffect(() => {
+    console.log('🔘 Login Screen: isLoading changed to', isLoading);
+  }, [isLoading]);
 
   const handleUpdate = useCallback((updates: Partial<LoginFormData>) => {
     setFormData(prev => ({ ...prev, ...updates }));
@@ -72,13 +105,12 @@ export default function Login() {
     }
 
     try {
-      await signIn({
-        email: formData.email,
-        password: formData.password,
-      });
+      await signIn(formData.email, formData.password);
+      console.log('✅ Login successful, waiting for navigation...');
+      // Navigation is handled by RootLayoutNav useEffect
     } catch (error) {
-      // Error is already handled by the useAuth hook
-      console.error('Login error:', error);
+      console.error('❌ Login error:', error);
+      Alert.alert('Login Failed', error instanceof Error ? error.message : 'An error occurred');
     }
   }, [formData, signIn, validateForm]);
 
@@ -90,13 +122,6 @@ export default function Login() {
     router.push('/(auth)/signup');
   }, []);
 
-  const handleTestConnection = useCallback(() => {
-    router.push('/connection-test');
-  }, []);
-
-  const handleApiStatus = useCallback(() => {
-    router.push('/api-status');
-  }, []);
 
   return (
     <SafeAreaView style={authStyles.container}>
@@ -104,44 +129,78 @@ export default function Login() {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={authStyles.keyboardAvoid}
       >
-        <View style={authStyles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={authStyles.backButton}>
-            <Text style={authStyles.backIcon}>✕</Text>
-          </TouchableOpacity>
-          <Text style={authStyles.title}>Welcome Back</Text>
-        </View>
-
         <ScrollView
           style={authStyles.scrollView}
           contentContainerStyle={authStyles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={authStyles.content}>
-            <Text style={authStyles.subtitle}>Sign in to your account</Text>
+          <Animated.View
+            style={[
+              authStyles.content,
+              {
+                opacity: fadeAnim,
+                transform: [{ translateY: slideAnim }],
+              },
+            ]}
+          >
+            {/* Logo Section */}
+            <Animated.View
+              style={[
+                authStyles.logoContainer,
+                {
+                  transform: [{ scale: logoScale }],
+                },
+              ]}
+            >
+              <View style={authStyles.logoCircle}>
+                <FontAwesome5 name="calendar-alt" size={48} color="#3b82f6" />
+              </View>
+            </Animated.View>
 
+            {/* Header Section */}
+            <View style={authStyles.headerSection}>
+              <Text style={authStyles.welcomeTitle}>Welcome Back</Text>
+              <Text style={authStyles.welcomeSubtitle}>Sign in to continue to Planzaa</Text>
+            </View>
+
+            {/* Form Section */}
             <View style={authStyles.form}>
               <View style={authStyles.inputGroup}>
                 <Text style={authStyles.inputLabel}>Email Address</Text>
-                <TextInput
-                  style={[authStyles.input, errors.email && authStyles.inputError]}
-                  placeholder="Enter your email"
-                  placeholderTextColor="#71717a"
-                  value={formData.email}
-                  onChangeText={(text) => handleUpdate({ email: text })}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  autoComplete="email"
-                  editable={!isLoading}
-                />
+                <View style={authStyles.inputContainer}>
+                  <FontAwesome5
+                    name="envelope"
+                    size={16}
+                    color="#71717a"
+                    style={authStyles.inputIcon}
+                  />
+                  <TextInput
+                    style={[authStyles.inputWithIcon, errors.email && authStyles.inputError]}
+                    placeholder="Enter your email"
+                    placeholderTextColor="#71717a"
+                    value={formData.email}
+                    onChangeText={(text) => handleUpdate({ email: text })}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoComplete="email"
+                    editable={!isLoading}
+                  />
+                </View>
                 {errors.email && <Text style={authStyles.errorText}>{errors.email}</Text>}
               </View>
 
               <View style={authStyles.inputGroup}>
                 <Text style={authStyles.inputLabel}>Password</Text>
-                <View style={authStyles.inputWrapper}>
+                <View style={authStyles.inputContainer}>
+                  <FontAwesome5
+                    name="lock"
+                    size={16}
+                    color="#71717a"
+                    style={authStyles.inputIcon}
+                  />
                   <TextInput
-                    style={[authStyles.input, authStyles.inputWithToggle, errors.password && authStyles.inputError]}
+                    style={[authStyles.inputWithIcon, authStyles.inputWithToggle, errors.password && authStyles.inputError]}
                     placeholder="Enter your password"
                     placeholderTextColor="#71717a"
                     value={formData.password}
@@ -160,7 +219,7 @@ export default function Login() {
                     <FontAwesome5
                       name={isPasswordVisible ? 'eye-slash' : 'eye'}
                       size={18}
-                      color="#9ca3af"
+                      color="#71717a"
                     />
                   </TouchableOpacity>
                 </View>
@@ -183,41 +242,29 @@ export default function Login() {
                 {isLoading ? (
                   <ActivityIndicator color="#ffffff" size="small" />
                 ) : (
-                  <Text style={authStyles.primaryButtonText}>Sign In</Text>
+                  <>
+                    <Text style={authStyles.primaryButtonText}>Sign In</Text>
+                    <FontAwesome5 name="arrow-right" size={16} color="#ffffff" style={{ marginLeft: 8 }} />
+                  </>
                 )}
               </TouchableOpacity>
-
-              {error && (
-                <View style={authStyles.errorContainer}>
-                  <Text style={authStyles.errorMessage}>{error}</Text>
-                </View>
-              )}
-
-              <TouchableOpacity
-                style={authStyles.secondaryButton}
-                onPress={handleTestConnection}
-                disabled={isLoading}
-              >
-                <Text style={authStyles.secondaryButtonText}>Test API Connection</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={authStyles.secondaryButton}
-                onPress={handleApiStatus}
-                disabled={isLoading}
-              >
-                <Text style={authStyles.secondaryButtonText}>Check API Status</Text>
-              </TouchableOpacity>
             </View>
-          </View>
+          </Animated.View>
         </ScrollView>
 
-        <View style={authStyles.footer}>
+        <Animated.View
+          style={[
+            authStyles.footer,
+            {
+              opacity: fadeAnim,
+            },
+          ]}
+        >
           <Text style={authStyles.footerText}>Don't have an account? </Text>
           <TouchableOpacity onPress={handleSignUp}>
             <Text style={authStyles.footerLink}>Sign up</Text>
           </TouchableOpacity>
-        </View>
+        </Animated.View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

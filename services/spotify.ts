@@ -461,6 +461,24 @@ export class SpotifyService {
     return isAuth;
   }
 
+  async clearTokens(): Promise<void> {
+    try {
+      console.log('🔄 SpotifyService: Clearing all tokens...');
+      this.accessToken = null;
+      this.refreshToken = null;
+      this.tokenExpiry = 0;
+      
+      // Clear from secure storage
+      await SecureStore.deleteItemAsync('spotify_access_token');
+      await SecureStore.deleteItemAsync('spotify_refresh_token');
+      await SecureStore.deleteItemAsync('spotify_token_expiry');
+      
+      console.log('✅ SpotifyService: All tokens cleared');
+    } catch (error) {
+      console.error('❌ SpotifyService: Error clearing tokens:', error);
+    }
+  }
+
   async testOAuthConfiguration(): Promise<void> {
     console.log('🧪 Testing OAuth Configuration:');
     console.log('1. Client ID:', SPOTIFY_CLIENT_ID ? '✅ Set' : '❌ Missing');

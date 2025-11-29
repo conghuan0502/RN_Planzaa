@@ -1,5 +1,5 @@
 import { Link, router } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { TouchableOpacity } from 'react-native-gesture-handler';
 
@@ -20,6 +20,14 @@ export default function Welcome() {
           <Text style={styles.description}>
             Create and share beautiful invitations for any occasion.
           </Text>
+        </View>
+
+        <View style={styles.illustrationContainer}>
+          <Image
+            source={require('../assets/images/welcome_illu.png')}
+            style={styles.illustration}
+            resizeMode="contain"
+          />
         </View>
 
         <View style={styles.actions}>
@@ -75,6 +83,17 @@ const styles = StyleSheet.create({
     color: '#a1a1aa',
     textAlign: 'center',
     maxWidth: '80%',
+  },
+  illustrationContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 24,
+  },
+  illustration: {
+    width: '100%',
+    height: '100%',
+    maxHeight: 400,
   },
   actions: {
     gap: 12,

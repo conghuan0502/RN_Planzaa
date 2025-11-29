@@ -351,15 +351,16 @@ function BirthDateStep({ formData, onUpdate, onBack, errors, isLoading }: StepPr
 
     try {
       await signUp(
-        formData.email, 
-        formData.password, 
-        formData.name, 
-        formData.birthDate, 
+        formData.email,
+        formData.password,
+        formData.name,
+        formData.birthDate,
         formData.phoneNumber
       );
-      
-      router.replace('/(tabs)');
+      console.log('✅ Signup successful, waiting for navigation...');
+      // Navigation is handled by RootLayoutNav useEffect
     } catch (error) {
+      console.error('❌ Signup error:', error);
       Alert.alert('Sign-up Failed', (error as Error).message || 'An unexpected error occurred. Please try again.');
     }
   }, [formData, signUp]);

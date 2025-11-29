@@ -1,38 +1,124 @@
-import { StyleSheet, Text, View, Image, Pressable, ScrollView, RefreshControl } from 'react-native';
+import { Text, View, Image, Pressable, ScrollView, RefreshControl, Animated } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
-import { SpotifyLoginButton } from '../../components/SpotifyLoginButton';
+import { profileStyles as styles } from '../../styles/profile';
 
 interface MenuItemProps {
   icon: string;
   title: string;
   onPress?: () => void;
   isLoading?: boolean;
+  iconColor?: string;
+  delay?: number;
 }
 
-const MenuItem = ({ icon, title, onPress, isLoading }: MenuItemProps) => (
-  <Pressable 
-    style={styles.menuItem} 
-    onPress={onPress}
-    disabled={isLoading}
-  >
-    <View style={styles.menuItemLeft}>
-      <FontAwesome5 name={icon} size={20} color="#ffffff" />
-      <Text style={styles.menuItemText}>
-        {isLoading ? 'Logging out...' : title}
-      </Text>
-    </View>
-    <FontAwesome5 name="chevron-right" size={16} color="#71717a" />
-  </Pressable>
-);
+const MenuItem = ({ icon, title, onPress, isLoading, iconColor = "#3b82f6", delay = 0 }: MenuItemProps) => {
+  const scaleAnim = useRef(new Animated.Value(0)).current;
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.spring(scaleAnim, {
+        toValue: 1,
+        delay,
+        tension: 50,
+        friction: 7,
+        useNativeDriver: true,
+      }),
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        delay,
+        duration: 400,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, []);
+
+  const handlePressIn = () => {
+    Animated.spring(scaleAnim, {
+      toValue: 0.96,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const handlePressOut = () => {
+    Animated.spring(scaleAnim, {
+      toValue: 1,
+      friction: 3,
+      tension: 40,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  return (
+    <Animated.View
+      style={{
+        transform: [{ scale: scaleAnim }],
+        opacity: fadeAnim,
+      }}
+    >
+      <Pressable
+        style={styles.menuItem}
+        onPress={onPress}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        disabled={isLoading}
+      >
+        <View style={styles.menuItemLeft}>
+          <View style={[styles.iconContainer, { backgroundColor: iconColor + '20' }]}>
+            <FontAwesome5 name={icon} size={18} color={iconColor} />
+          </View>
+          <Text style={styles.menuItemText}>
+            {isLoading ? 'Logging out...' : title}
+          </Text>
+        </View>
+        <FontAwesome5 name="chevron-right" size={16} color="#71717a" />
+      </Pressable>
+    </Animated.View>
+  );
+};
 
 export default function Profile() {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const { user, signOut, refreshUser } = useAuth();
+
+  // Animation values
+  const headerFadeAnim = useRef(new Animated.Value(0)).current;
+  const headerSlideAnim = useRef(new Animated.Value(-50)).current;
+  const avatarScaleAnim = useRef(new Animated.Value(0)).current;
+  const userInfoFadeAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(headerFadeAnim, {
+        toValue: 1,
+        duration: 600,
+        useNativeDriver: true,
+      }),
+      Animated.timing(headerSlideAnim, {
+        toValue: 0,
+        duration: 600,
+        useNativeDriver: true,
+      }),
+      Animated.spring(avatarScaleAnim, {
+        toValue: 1,
+        delay: 200,
+        tension: 50,
+        friction: 7,
+        useNativeDriver: true,
+      }),
+      Animated.timing(userInfoFadeAnim, {
+        toValue: 1,
+        delay: 300,
+        duration: 500,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, []);
 
   const handleLogout = async () => {
     try {
@@ -65,9 +151,8 @@ export default function Profile() {
     router.push('/(app)/profile-update');
   };
 
-  const handleSentInvitations = () => {
-    // TODO: Navigate to sent invitations screen
-    console.log('Sent Invitations pressed');
+  const handleConnectSpotify = () => {
+    router.push('/(app)/spotify-connect');
   };
 
   const handleReceivedInvitations = () => {
@@ -75,27 +160,15 @@ export default function Profile() {
     console.log('Received Invitations pressed');
   };
 
-  const handleSettings = () => {
-    // TODO: Navigate to settings screen
-    console.log('Settings pressed');
-  };
-
-  const handleRefreshProfile = async () => {
-    try {
-      setIsRefreshing(true);
-      await refreshUser();
-      console.log('Profile refreshed manually');
-    } catch (error) {
-      console.error('Failed to refresh profile:', error);
-    } finally {
-      setIsRefreshing(false);
-    }
+  const handleAppPermissions = () => {
+    router.push('/(app)/app-permissions');
   };
 
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView 
-        style={styles.scrollView} 
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollViewContent}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -107,37 +180,68 @@ export default function Profile() {
         }
       >
         {/* Header */}
-        <View style={styles.header}>
-          <Pressable style={styles.backButton}>
-            <FontAwesome5 name="arrow-left" size={20} color="#ffffff" />
-          </Pressable>
+        <Animated.View
+          style={[
+            styles.header,
+            {
+              opacity: headerFadeAnim,
+              transform: [{ translateY: headerSlideAnim }],
+            }
+          ]}
+        >
           <Text style={styles.headerTitle}>Profile</Text>
-          <View style={styles.placeholder} />
-        </View>
+        </Animated.View>
 
-        {/* User Info */}
-        <View style={styles.userSection}>
-          <View style={styles.avatarContainer}>
-            <Image
-              source={{ 
-                uri: user?.avatar?.url || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=200&h=200&auto=format&fit=crop&ixlib=rb-4.0.3' 
-              }}
-              style={styles.avatar}
-            />
+        {/* User Info Card */}
+        <Animated.View
+          style={[
+            styles.userCard,
+            {
+              opacity: userInfoFadeAnim,
+              transform: [{ scale: avatarScaleAnim }],
+            }
+          ]}
+        >
+          <View style={styles.userCardContent}>
+            {/* Avatar Section */}
+            <View style={styles.avatarSection}>
+              <View style={styles.avatarContainer}>
+                <Image
+                  source={{
+                    uri: user?.avatar?.url || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=200&h=200&auto=format&fit=crop&ixlib=rb-4.0.3'
+                  }}
+                  style={styles.avatar}
+                />
+                <View style={styles.avatarGlow} />
+              </View>
+            </View>
+
+            {/* User Info Grid */}
+            <View style={styles.userInfoGrid}>
+              {/* Name and Email */}
+              <View style={styles.userInfoSection}>
+                <Text style={styles.userName} numberOfLines={1} ellipsizeMode="tail">
+                  {user?.name || 'User'}
+                </Text>
+                <Text style={styles.userEmail} numberOfLines={1} ellipsizeMode="tail">
+                  {user?.email || 'user@example.com'}
+                </Text>
+              </View>
+
+              {/* Stats Grid */}
+              <View style={styles.statsGrid}>
+                <View style={styles.statBox}>
+                  <Text style={styles.statValue}>{user?.createdEvents?.length || 0}</Text>
+                  <Text style={styles.statLabel} numberOfLines={1}>Created</Text>
+                </View>
+                <View style={styles.statBox}>
+                  <Text style={styles.statValue}>{user?.joinedEvents?.length || 0}</Text>
+                  <Text style={styles.statLabel} numberOfLines={1}>Joined</Text>
+                </View>
+              </View>
+            </View>
           </View>
-          <Text style={styles.userName}>{user?.name || 'User'}</Text>
-          <Text style={styles.userEmail}>{user?.email || 'user@example.com'}</Text>
-          {user?.createdEvents && (
-            <Text style={styles.userStats}>
-              Created {user.createdEvents.length} events
-            </Text>
-          )}
-          {user?.joinedEvents && (
-            <Text style={styles.userStats}>
-              Joined {user.joinedEvents.length} events
-            </Text>
-          )}
-        </View>
+        </Animated.View>
 
         {/* Manage Section */}
         <View style={styles.section}>
@@ -145,18 +249,24 @@ export default function Profile() {
           <View style={styles.menuContainer}>
             <MenuItem
               icon="user"
-              title="View Profile"
+              title="Update Profile"
               onPress={handleViewProfile}
+              iconColor="#3b82f6"
+              delay={100}
             />
             <MenuItem
-              icon="paper-plane"
-              title="Sent Invitations"
-              onPress={handleSentInvitations}
+              icon="spotify"
+              title="Connect Spotify"
+              onPress={handleConnectSpotify}
+              iconColor="#1db954"
+              delay={150}
             />
             <MenuItem
               icon="inbox"
               title="Received Invitations"
               onPress={handleReceivedInvitations}
+              iconColor="#f59e0b"
+              delay={200}
             />
           </View>
         </View>
@@ -166,144 +276,25 @@ export default function Profile() {
           <Text style={styles.sectionTitle}>Settings</Text>
           <View style={styles.menuContainer}>
             <MenuItem
-              icon="sync"
-              title="Refresh Profile"
-              onPress={handleRefreshProfile}
-              isLoading={isRefreshing}
-            />
-            <MenuItem
-              icon="cog"
-              title="Settings"
-              onPress={handleSettings}
+              icon="shield-alt"
+              title="App Permissions"
+              onPress={handleAppPermissions}
+              iconColor="#8b5cf6"
+              delay={250}
             />
             <MenuItem
               icon="sign-out-alt"
               title="Logout"
               onPress={handleLogout}
               isLoading={isLoggingOut}
+              iconColor="#ef4444"
+              delay={300}
             />
           </View>
         </View>
 
-        {/* Spotify Integration Section */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Music Integration</Text>
-          <View style={styles.spotifyContainer}>
-            <SpotifyLoginButton
-              onSuccess={() => {
-                console.log('Spotify connected successfully!');
-                // You can add a toast notification here
-              }}
-              onError={(error) => {
-                console.error('Spotify connection error:', error);
-                // You can add a toast notification here
-              }}
-            />
-          </View>
-        </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#18181b',
-  },
-  scrollView: {
-    flex: 1,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#ffffff',
-  },
-  placeholder: {
-    width: 40,
-  },
-  userSection: {
-    alignItems: 'center',
-    paddingVertical: 32,
-    paddingHorizontal: 20,
-  },
-  avatarContainer: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    overflow: 'hidden',
-    marginBottom: 16,
-  },
-  avatar: {
-    width: '100%',
-    height: '100%',
-  },
-  userName: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#ffffff',
-    marginBottom: 4,
-  },
-  userEmail: {
-    fontSize: 16,
-    color: '#71717a',
-  },
-  userStats: {
-    fontSize: 14,
-    color: '#71717a',
-    marginTop: 4,
-  },
-  section: {
-    paddingHorizontal: 20,
-    marginBottom: 32,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#ffffff',
-    marginBottom: 16,
-  },
-  menuContainer: {
-    backgroundColor: '#27272a',
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  menuItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 16,
-    paddingHorizontal: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#3f3f46',
-  },
-  menuItemLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 16,
-  },
-  menuItemText: {
-    fontSize: 16,
-    color: '#ffffff',
-    fontWeight: '500',
-  },
-  spotifyContainer: {
-    backgroundColor: '#27272a',
-    borderRadius: 12,
-    padding: 20,
-    alignItems: 'center',
-  },
-}); 

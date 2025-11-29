@@ -16,7 +16,7 @@ export default function SpotifyCallback() {
         console.log('🔄 SpotifyCallback: Processing callback...');
         console.log('🔄 SpotifyCallback: Params received:', params);
         console.log('🔄 SpotifyCallback: All params keys:', Object.keys(params));
-        console.log('🔄 SpotifyCallback: Raw params:', JSON.stringify(params, null, 2));
+        console.log('🔄 SpotifyCallback: Raw params count:', Object.keys(params).length);
         
         // Extract the authorization code from the callback URL
         const code = params.code as string;
@@ -44,7 +44,11 @@ export default function SpotifyCallback() {
           
           // Process the Spotify callback
           await handleSpotifyCallback(code, state);
-          console.log('✅ SpotifyCallback: Successfully processed, navigating to tabs');
+          console.log('✅ SpotifyCallback: Successfully processed');
+          
+          // For playlist functionality, always navigate back to the main app
+          // The user should remain logged in with their original account
+          console.log('🔄 SpotifyCallback: Navigating back to main app...');
           router.replace('/(tabs)');
         } else {
           console.error('❌ SpotifyCallback: Missing authorization code or state');

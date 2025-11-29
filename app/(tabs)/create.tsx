@@ -7,12 +7,52 @@ import { useEvents } from '../../contexts/EventContext';
 import eventService from '../../services/eventService';
 import { useAuth } from '../../contexts/AuthContext';
 import { CreateEventData, SpotifyPlaylist, Event } from '../../types/event';
-import { SpotifyPlaylistSelector } from '../../components/SpotifyPlaylistSelector';
-import { DateTimeSelector } from '../../components/DateTimeSelector';
-import { EventPosterSelector } from '../../components/EventPosterSelector';
-import MapPicker from '../../components/MapPicker';
-import { EventCreationSuccess } from '../../components/EventCreationSuccess';
-import { getPermissionSummary, requestCameraPermission, requestMediaPermission, openAppSettings } from '../../utils/permissions';
+import { SpotifyPlaylistSelector } from '../../components/spotify';
+import { DateTimeSelector, MapPicker } from '../../components/forms';
+import { EventPosterSelector, EventCreationSuccess } from '../../components/event';
+
+interface CollapsibleSectionProps {
+  title: string;
+  subtitle?: string;
+  icon: string;
+  isExpanded: boolean;
+  onToggle: () => void;
+  isComplete?: boolean;
+  children: React.ReactNode;
+}
+
+const CollapsibleSection = ({ title, subtitle, icon, isExpanded, onToggle, isComplete, children }: CollapsibleSectionProps) => (
+  <View style={styles.collapsibleSection}>
+    <TouchableOpacity style={styles.sectionHeaderButton} onPress={onToggle}>
+      <View style={styles.sectionHeaderLeft}>
+        <View style={styles.sectionHeaderIcon}>
+          <FontAwesome5 name={icon} size={14} color="#ffffff" />
+        </View>
+        <View>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Text style={styles.sectionHeaderTitle}>{title}</Text>
+            {isComplete && (
+              <View style={styles.completionBadge}>
+                <Text style={styles.completionBadgeText}>✓</Text>
+              </View>
+            )}
+          </View>
+          {subtitle && <Text style={styles.sectionHeaderSubtitle}>{subtitle}</Text>}
+        </View>
+      </View>
+      <FontAwesome5
+        name={isExpanded ? "chevron-up" : "chevron-down"}
+        size={16}
+        style={styles.chevronIcon}
+      />
+    </TouchableOpacity>
+    {isExpanded && (
+      <View style={styles.sectionContent}>
+        {children}
+      </View>
+    )}
+  </View>
+);
 
 const styles = StyleSheet.create({
   container: {
@@ -48,6 +88,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 20,
+    paddingBottom: 140,
   },
   form: {
     gap: 20,
@@ -117,6 +158,61 @@ const styles = StyleSheet.create({
     color: '#9ca3af',
     fontSize: 14,
     fontWeight: '600',
+  },
+  todoItemContainer: {
+    backgroundColor: '#27272a',
+    borderRadius: 8,
+    padding: 12,
+    gap: 8,
+  },
+  todoPriorityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
+  todoPriorityLabel: {
+    color: '#71717a',
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  todoPriorityButtons: {
+    flexDirection: 'row',
+    gap: 6,
+    flex: 1,
+  },
+  todoPriorityButton: {
+    flex: 1,
+    backgroundColor: '#18181b',
+    borderRadius: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#3f3f46',
+  },
+  todoPriorityButtonActive: {
+    borderWidth: 1.5,
+  },
+  todoPriorityLow: {
+    backgroundColor: '#14532d',
+    borderColor: '#22c55e',
+  },
+  todoPriorityMedium: {
+    backgroundColor: '#713f12',
+    borderColor: '#f59e0b',
+  },
+  todoPriorityHigh: {
+    backgroundColor: '#7f1d1d',
+    borderColor: '#ef4444',
+  },
+  todoPriorityButtonText: {
+    color: '#71717a',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  todoPriorityButtonTextActive: {
+    color: '#ffffff',
   },
   textArea: {
     minHeight: 100,
@@ -207,58 +303,112 @@ const styles = StyleSheet.create({
   toggleButtonTextActive: {
     color: '#ffffff',
   },
-  actionGroup: {
+  collapsibleSection: {
+    backgroundColor: '#27272a',
+    borderRadius: 12,
+    marginBottom: 16,
+    overflow: 'hidden',
+  },
+  sectionHeaderButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'space-between',
+    padding: 16,
+    backgroundColor: '#27272a',
   },
-  statusGranted: {
-    color: '#22c55e',
-    fontSize: 14,
+  sectionHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  sectionHeaderIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: '#3b82f6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sectionHeaderTitle: {
+    fontSize: 16,
     fontWeight: '600',
+    color: '#ffffff',
   },
-  statusDenied: {
-    color: '#ef4444',
-    fontSize: 14,
-    fontWeight: '600',
+  sectionHeaderSubtitle: {
+    fontSize: 12,
+    color: '#71717a',
+    marginTop: 2,
   },
-
+  chevronIcon: {
+    color: '#71717a',
+  },
+  sectionContent: {
+    padding: 16,
+    paddingTop: 0,
+    gap: 16,
+  },
+  completionBadge: {
+    backgroundColor: '#22c55e',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    marginLeft: 8,
+  },
+  completionBadgeText: {
+    color: '#ffffff',
+    fontSize: 10,
+    fontWeight: '700',
+  },
 });
+
+// Initial form state
+const INITIAL_FORM_DATA = {
+  title: '',
+  startDate: '',
+  endDate: undefined,
+  startTime: '',
+  endTime: '',
+  description: '',
+  dressCode: '',
+  rsvpRequired: true,
+  isPublic: true,
+  maxAttendees: undefined,
+  hasImageAlbum: false,
+  hasWeather: false,
+  hasTodoList: false,
+  todoItems: [],
+  category: '',
+  tags: [],
+};
+
+const INITIAL_LOCATION = {
+  name: '',
+  address: '',
+  coordinates: { lat: 0, lon: 0 },
+};
 
 export default function Create() {
   const { addEvent } = useEvents();
-  const [formData, setFormData] = useState<Omit<CreateEventData, 'location'>>({
-    title: '',
-    startDate: '',
-    endDate: undefined,
-    startTime: '',
-    endTime: '',
-    description: '',
-    dressCode: '',
-    rsvpOption: null,
-    rsvpRequired: true,
-    isPublic: true,
-    maxAttendees: undefined,
-    hasImageAlbum: false,
-    hasWeather: false,
-    hasTodoList: false,
-    todoItems: [],
-    category: '', // Added to match CreateEventData
-    tags: [], // Added to match CreateEventData
-  });
-  const [location, setLocation] = useState({
-    name: '',
-    address: '',
-    coordinates: { lat: 0, lon: 0 },
-  });
+  const [formData, setFormData] = useState<Omit<CreateEventData, 'location'>>(INITIAL_FORM_DATA);
+  const [location, setLocation] = useState(INITIAL_LOCATION);
   const [selectedPlaylist, setSelectedPlaylist] = useState<SpotifyPlaylist | undefined>(undefined);
   const [selectedPoster, setSelectedPoster] = useState<{ uri: string; name?: string; type?: string } | null>(null);
   const [isMultiDay, setIsMultiDay] = useState(false);
   const [isMapVisible, setIsMapVisible] = useState(false);
-  const [cameraGranted, setCameraGranted] = useState<boolean>(true);
-  const [mediaGranted, setMediaGranted] = useState<boolean>(true);
   const [showSuccess, setShowSuccess] = useState(false);
   const [createdEvent, setCreatedEvent] = useState<Event | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
+
+  // Collapsible sections state
+  const [expandedSections, setExpandedSections] = useState({
+    basic: true,
+    details: true,
+    settings: true,
+  });
+
+  const toggleSection = (section: keyof typeof expandedSections) => {
+    setExpandedSections(prev => ({ ...prev, [section]: !prev[section] }));
+  };
 
   // Log state changes for debugging
   useEffect(() => {
@@ -292,26 +442,13 @@ export default function Create() {
     }
   }, [isWeatherEligible]);
 
-  useEffect(() => {
-    const refreshPermissions = async () => {
-      const summary = await getPermissionSummary();
-      setCameraGranted(summary.cameraGranted);
-      setMediaGranted(summary.mediaGranted);
-    };
-    if (Platform.OS === 'android') refreshPermissions();
-  }, []);
-
-  const handleRequestMedia = async () => {
-    const granted = await requestMediaPermission();
-    setMediaGranted(granted);
-  };
-
-  const handleRequestCamera = async () => {
-    const granted = await requestCameraPermission();
-    setCameraGranted(granted);
-  };
-
   const handleCreateEvent = async () => {
+    // Prevent multiple submissions
+    if (isCreating) {
+      console.log('⚠️ Event creation already in progress, ignoring duplicate request');
+      return;
+    }
+
     if (!formData.title.trim()) { Alert.alert('Error', 'Please enter an event title'); return; }
     if (!formData.startDate) { Alert.alert('Error', 'Please select a date'); return; }
     if (!formData.startTime) { Alert.alert('Error', 'Please select a start time'); return; }
@@ -320,6 +457,7 @@ export default function Create() {
     if (!location.address.trim()) { Alert.alert('Error', 'Please select a location'); return; }
 
     try {
+      setIsCreating(true);
       // Helper function to safely convert any value to string
       const safeString = (value: any): string => {
         if (typeof value === 'string') return value;
@@ -358,11 +496,14 @@ export default function Create() {
         location: location
       });
 
+      // Remove todoItems from the event creation data since they will be added separately
+      const { todoItems, ...eventFormData } = formData;
+
       const eventData: CreateEventData = {
-        ...formData,
+        ...eventFormData,
         location: {
           ...location,
-          name: location.name || location.address, 
+          name: location.name || location.address,
         },
       };
 
@@ -379,18 +520,103 @@ export default function Create() {
         eventData.poster = { uri: selectedPoster.uri, name: resolvedName, type: resolvedType };
       }
 
+      // Add Spotify playlist if selected
+      if (selectedPlaylist) {
+        eventData.spotifyPlaylist = {
+          ...selectedPlaylist,
+          playlistId: selectedPlaylist.id,
+          url: `https://open.spotify.com/playlist/${selectedPlaylist.id}`,
+          embedUrl: `https://open.spotify.com/embed/playlist/${selectedPlaylist.id}`
+        } as any;
+
+        console.log('📤 Create Event: Adding Spotify playlist to event data:', {
+          id: selectedPlaylist.id,
+          name: selectedPlaylist.name,
+          owner: selectedPlaylist.owner,
+          trackCount: selectedPlaylist.trackCount
+        });
+      }
+
+      console.log('📤 Create Event: Final eventData before API call:', {
+        hasSpotifyPlaylist: !!eventData.spotifyPlaylist,
+        spotifyPlaylistId: eventData.spotifyPlaylist?.id,
+        spotifyPlaylistName: eventData.spotifyPlaylist?.name
+      });
+
       const createdEvent = await eventService.createEvent(eventData);
-      
+
       // Log the raw API response
-      console.log('📡 API Response received:', createdEvent);
+      console.log('📡 API Response received - Event ID:', createdEvent?.id || createdEvent?._id);
       console.log('📡 API Response type:', typeof createdEvent);
-      console.log('📡 API Response keys:', createdEvent ? Object.keys(createdEvent) : 'No response');
-      
+      console.log('📡 API Response keys count:', createdEvent ? Object.keys(createdEvent).length : 0);
+
       // Additional validation
       if (!createdEvent) {
         console.error('❌ API returned null/undefined event');
         Alert.alert('Error', 'Failed to create event. Please try again.');
         return;
+      }
+
+      // If there are todo items, add them to the event after creation
+      console.log('🔍 Debug - hasTodoList:', formData.hasTodoList);
+      console.log('🔍 Debug - todoItems:', formData.todoItems);
+      console.log('🔍 Debug - todoItems length:', formData.todoItems?.length);
+
+      if (formData.hasTodoList && formData.todoItems && formData.todoItems.length > 0) {
+        const eventId = createdEvent.id || createdEvent._id;
+
+        if (!eventId) {
+          console.error('❌ No event ID found in created event');
+          Alert.alert('Error', 'Event created but missing event ID. Cannot add todo items.');
+          return;
+        }
+
+        console.log('📝 ATTEMPTING TO ADD', formData.todoItems.length, 'todo items to event:', eventId);
+        console.log('📝 Event ID type:', typeof eventId);
+        console.log('📝 Todo items to add:', JSON.stringify(formData.todoItems, null, 2));
+
+        try {
+          // Add each todo item to the event
+          for (let i = 0; i < formData.todoItems.length; i++) {
+            const todoItem = formData.todoItems[i];
+            console.log(`📝 Processing todo ${i + 1}/${formData.todoItems.length}:`, todoItem.description);
+
+            if (todoItem.description && todoItem.description.trim()) {
+              const todoData = {
+                description: todoItem.description,
+                completed: todoItem.completed || false,
+                priority: todoItem.priority || 'medium'
+              };
+
+              console.log(`📤 Sending todo API request for: "${todoItem.description}"`);
+              console.log('📤 Request data:', JSON.stringify(todoData, null, 2));
+              console.log(`📌 Priority: ${todoData.priority}`);
+
+              const result = await eventService.addTodo(eventId, todoData);
+
+              console.log('✅ Todo added successfully:', todoItem.description);
+              console.log('✅ API response:', JSON.stringify(result, null, 2));
+            } else {
+              console.warn(`⚠️ Skipping empty todo at index ${i}`);
+            }
+          }
+          console.log('✅✅✅ ALL TODO ITEMS ADDED SUCCESSFULLY ✅✅✅');
+        } catch (todoError: any) {
+          console.error('❌❌❌ FAILED TO ADD TODO ITEMS ❌❌❌');
+          console.error('❌ Error type:', typeof todoError);
+          console.error('❌ Error message:', todoError?.message);
+          console.error('❌ Error stack:', todoError?.stack);
+          console.error('❌ Full error object:', JSON.stringify(todoError, null, 2));
+
+          // Don't fail the entire event creation if todos fail
+          Alert.alert(
+            'Event Created',
+            'Event created successfully, but some todo items could not be added. You can add them later from the event details page.\n\nError: ' + (todoError?.message || 'Unknown error'),
+            [{ text: 'OK' }]
+          );
+        }
+      } else {
+        console.log('⚠️ Skipping todo creation - no todos to add or hasTodoList is false');
       }
       
       if (createdEvent) {
@@ -424,7 +650,6 @@ export default function Create() {
           tags: apiResponse.tags || [],
           isPublic: apiResponse.isPublic !== undefined ? apiResponse.isPublic : true,
           rsvpRequired: apiResponse.rsvpRequired !== undefined ? apiResponse.rsvpRequired : true,
-          rsvpOption: apiResponse.rsvpOption || null,
           dressCode: safeString(apiResponse.dressCode || ''),
           hasImageAlbum: apiResponse.hasImageAlbum !== undefined ? apiResponse.hasImageAlbum : false,
           hasWeather: apiResponse.hasWeather !== undefined ? apiResponse.hasWeather : false,
@@ -466,6 +691,8 @@ export default function Create() {
     } catch (error) {
       console.error('Failed to create event:', error);
       Alert.alert('Error', 'Failed to create event. Please try again.');
+    } finally {
+      setIsCreating(false);
     }
   };
 
@@ -480,8 +707,17 @@ export default function Create() {
   };
 
   const handleCloseSuccess = () => {
+    // Reset all form data
+    setFormData(INITIAL_FORM_DATA);
+    setLocation(INITIAL_LOCATION);
+    setSelectedPlaylist(undefined);
+    setSelectedPoster(null);
+    setIsMultiDay(false);
+
+    // Reset success modal state
     setShowSuccess(false);
     setCreatedEvent(null);
+
     // Navigate to homescreen
     router.replace('/(tabs)/' as any);
   };
@@ -533,154 +769,106 @@ export default function Create() {
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.form}>
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Event Title</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Enter event title"
-                placeholderTextColor="#71717a"
-                value={formData.title}
-                onChangeText={(text) => setFormData({ ...formData, title: text })}
-              />
-            </View>
-
-            <EventPosterSelector
-              selectedImage={selectedPoster?.uri ?? null}
-              onImageSelect={(asset) => setSelectedPoster(asset ? { uri: asset.uri, name: asset.fileName, type: asset.mimeType } : null)}
-            />
-
-            <DateTimeSelector
-              startDate={formData.startDate}
-              endDate={formData.endDate}
-              startTime={formData.startTime}
-              endTime={formData.endTime}
-              onDateChange={handleDateChange}
-              onEndDateChange={handleEndDateChange}
-              onStartTimeChange={(t) => setFormData(prev => ({ ...prev, startTime: t }))}
-              onEndTimeChange={(t) => setFormData(prev => ({ ...prev, endTime: t }))}
-              isMultiDay={isMultiDay}
-              onToggleMultiDay={setIsMultiDay}
-            />
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Location</Text>
-              <TouchableOpacity
-                style={styles.input}
-                onPress={() => setIsMapVisible(true)}
-              >
-                <Text style={[styles.inputText, !location.address && { color: '#71717a' }]} numberOfLines={1}>
-                  {location.address || 'Search for a location'}
-                </Text>
-                <FontAwesome5 name="map-marker-alt" size={16} color="#9ca3af" />
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Description</Text>
-              <TextInput
-                style={[styles.input, styles.textArea]}
-                placeholder="Enter description"
-                placeholderTextColor="#71717a"
-                value={formData.description}
-                onChangeText={(text) => setFormData({ ...formData, description: text })}
-                multiline
-                numberOfLines={4}
-                textAlignVertical="top"
-              />
-            </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>RSVP Options</Text>
-              <View style={styles.rsvpOptions}>
-                {(['Yes', 'No', 'Maybe'] as const).map((option) => (
-                  <TouchableOpacity
-                    key={option}
-                    style={[styles.rsvpOption, formData.rsvpOption === option && styles.rsvpOptionSelected]}
-                    onPress={() => setFormData(prev => ({ ...prev, rsvpOption: option }))}
-                  >
-                    <Text style={[styles.rsvpOptionText, formData.rsvpOption === option && styles.rsvpOptionTextSelected]}>
-                      {option}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
+            {/* Basic Info Section */}
+            <CollapsibleSection
+              title="Basic Information"
+              subtitle="Event name, date, time and location"
+              icon="info-circle"
+              isExpanded={expandedSections.basic}
+              onToggle={() => toggleSection('basic')}
+              isComplete={!!(formData.title && formData.startDate && formData.startTime && formData.endTime && location.address)}
+            >
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Event Title *</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Enter event title"
+                  placeholderTextColor="#71717a"
+                  value={formData.title}
+                  onChangeText={(text) => setFormData({ ...formData, title: text })}
+                />
               </View>
-            </View>
 
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Dress Code</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Enter dress code"
-                placeholderTextColor="#71717a"
-                value={formData.dressCode}
-                onChangeText={(text) => setFormData({ ...formData, dressCode: text })}
+              <EventPosterSelector
+                selectedImage={selectedPoster?.uri ?? null}
+                onImageSelect={(asset) => setSelectedPoster(asset ? { uri: asset.uri, name: asset.fileName, type: asset.mimeType } : null)}
               />
-            </View>
 
-            <SpotifyPlaylistSelector
-              selectedPlaylist={selectedPlaylist}
-              onPlaylistSelect={setSelectedPlaylist}
-            />
+              <DateTimeSelector
+                startDate={formData.startDate}
+                endDate={formData.endDate}
+                startTime={formData.startTime}
+                endTime={formData.endTime}
+                onDateChange={handleDateChange}
+                onEndDateChange={handleEndDateChange}
+                onStartTimeChange={(t) => setFormData(prev => ({ ...prev, startTime: t }))}
+                onEndTimeChange={(t) => setFormData(prev => ({ ...prev, endTime: t }))}
+                isMultiDay={isMultiDay}
+                onToggleMultiDay={setIsMultiDay}
+              />
 
-            {Platform.OS === 'android' && (
-              <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Permissions</Text>
-
-                <View style={styles.settingRow}>
-                  <View style={styles.settingInfo}>
-                    <Text style={styles.settingLabel}>Media Library</Text>
-                    <Text style={styles.settingDescription}>Access device images for poster selection</Text>
-                  </View>
-                  <View style={styles.actionGroup}>
-                    <Text style={mediaGranted ? styles.statusGranted : styles.statusDenied}>
-                      {mediaGranted ? 'Granted' : 'Denied'}
-                    </Text>
-                    <TouchableOpacity
-                      style={[styles.toggleButton, mediaGranted && { opacity: 0.6 }]}
-                      onPress={handleRequestMedia}
-                      disabled={mediaGranted}
-                    >
-                      <Text style={[styles.toggleButtonText, mediaGranted && styles.toggleButtonTextActive]}>Request</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.toggleButton}
-                      onPress={openAppSettings}
-                    >
-                      <Text style={styles.toggleButtonText}>Settings</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                <View style={styles.settingRow}>
-                  <View style={styles.settingInfo}>
-                    <Text style={styles.settingLabel}>Camera</Text>
-                    <Text style={styles.settingDescription}>Take a photo for the event poster</Text>
-                  </View>
-                  <View style={styles.actionGroup}>
-                    <Text style={cameraGranted ? styles.statusGranted : styles.statusDenied}>
-                      {cameraGranted ? 'Granted' : 'Denied'}
-                    </Text>
-                    <TouchableOpacity
-                      style={[styles.toggleButton, cameraGranted && { opacity: 0.6 }]}
-                      onPress={handleRequestCamera}
-                      disabled={cameraGranted}
-                    >
-                      <Text style={[styles.toggleButtonText, cameraGranted && styles.toggleButtonTextActive]}>Request</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.toggleButton}
-                      onPress={openAppSettings}
-                    >
-                      <Text style={styles.toggleButtonText}>Settings</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Location *</Text>
+                <TouchableOpacity
+                  style={styles.input}
+                  onPress={() => setIsMapVisible(true)}
+                >
+                  <Text style={[styles.inputText, !location.address && { color: '#71717a' }]} numberOfLines={1}>
+                    {location.address || 'Search for a location'}
+                  </Text>
+                  <FontAwesome5 name="map-marker-alt" size={16} color="#9ca3af" />
+                </TouchableOpacity>
               </View>
-            )}
+            </CollapsibleSection>
 
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Event Settings</Text>
-              
+            {/* Event Details Section */}
+            <CollapsibleSection
+              title="Event Details"
+              subtitle="Description, dress code and music"
+              icon="align-left"
+              isExpanded={expandedSections.details}
+              onToggle={() => toggleSection('details')}
+              isComplete={!!(formData.description || formData.dressCode || selectedPlaylist)}
+            >
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Description</Text>
+                <TextInput
+                  style={[styles.input, styles.textArea]}
+                  placeholder="Enter description"
+                  placeholderTextColor="#71717a"
+                  value={formData.description}
+                  onChangeText={(text) => setFormData({ ...formData, description: text })}
+                  multiline
+                  numberOfLines={4}
+                  textAlignVertical="top"
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Dress Code</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Enter dress code"
+                  placeholderTextColor="#71717a"
+                  value={formData.dressCode}
+                  onChangeText={(text) => setFormData({ ...formData, dressCode: text })}
+                />
+              </View>
+
+              <SpotifyPlaylistSelector
+                selectedPlaylist={selectedPlaylist}
+                onPlaylistSelect={setSelectedPlaylist}
+              />
+            </CollapsibleSection>
+
+            {/* Event Settings Section */}
+            <CollapsibleSection
+              title="Event Settings"
+              subtitle="Privacy, RSVP, attendee limits"
+              icon="sliders-h"
+              isExpanded={expandedSections.settings}
+              onToggle={() => toggleSection('settings')}
+            >
               <View style={styles.settingRow}>
                 <View style={styles.settingInfo}>
                   <Text style={styles.settingLabel}>RSVP Required</Text>
@@ -721,7 +909,7 @@ export default function Create() {
                   onPress={() => setFormData(prev => ({ ...prev, hasImageAlbum: !prev.hasImageAlbum }))}
                 >
                   <Text style={[styles.toggleButtonText, formData.hasImageAlbum && styles.toggleButtonTextActive]}>
-                    {formData.hasImageAlbum ? 'On' : 'Off'}
+                    {formData.hasImageAlbum ? 'Yes' : 'No'}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -739,7 +927,7 @@ export default function Create() {
                   disabled={!isWeatherEligible}
                 >
                   <Text style={[styles.toggleButtonText, formData.hasWeather && styles.toggleButtonTextActive]}>
-                    {formData.hasWeather ? 'On' : 'Off'}
+                    {formData.hasWeather ? 'Yes' : 'No'}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -766,63 +954,97 @@ export default function Create() {
                   onPress={() => setFormData(prev => ({ ...prev, hasTodoList: !prev.hasTodoList }))}
                 >
                   <Text style={[styles.toggleButtonText, formData.hasTodoList && styles.toggleButtonTextActive]}>
-                    {formData.hasTodoList ? 'On' : 'Off'}
+                    {formData.hasTodoList ? 'Yes' : 'No'}
                   </Text>
                 </TouchableOpacity>
               </View>
-            </View>
 
-            {formData.hasTodoList && (
-              <View style={[styles.section, { marginTop: 8 }]}>
-                <Text style={styles.sectionTitle}>To-do List</Text>
-                <View style={{ gap: 8 }}>
-                  {(formData.todoItems || []).map((item, index) => (
-                    <View key={item.id || String(index)} style={styles.todoRow}>
-                      <TouchableOpacity
-                        style={[styles.todoCheckbox, item.completed && styles.todoCheckboxChecked]}
-                        onPress={() => {
-                          const next = [...(formData.todoItems || [])];
-                          next[index] = { ...next[index], completed: !next[index].completed };
-                          setFormData(prev => ({ ...prev, todoItems: next }));
-                        }}
-                      >
-                        {item.completed && <Text style={styles.todoCheckmark}>✓</Text>}
-                      </TouchableOpacity>
-                      <TextInput
-                        style={[styles.input, styles.todoInput]}
-                        placeholder="Task description"
-                        placeholderTextColor="#71717a"
-                        value={item.description}
-                        onChangeText={(description) => {
-                          const next = [...(formData.todoItems || [])];
-                          next[index] = { ...next[index], description };
-                          setFormData(prev => ({ ...prev, todoItems: next }));
-                        }}
-                      />
-                      <TouchableOpacity
-                        style={styles.todoRemove}
-                        onPress={() => setFormData(prev => ({ ...prev, todoItems: (prev.todoItems || []).filter((_, i) => i !== index) }))}
-                      >
-                        <Text style={{ color: '#ef4444', fontWeight: '700' }}>×</Text>
-                      </TouchableOpacity>
-                    </View>
-                  ))}
-                  <TouchableOpacity
-                    style={styles.addTodoButton}
-                    onPress={() => setFormData(prev => ({ ...prev, todoItems: [...(prev.todoItems || []), { id: Date.now().toString(), description: '', completed: false }] }))}
-                  >
-                    <Text style={styles.addTodoText}>+ Add Task</Text>
-                  </TouchableOpacity>
+              {formData.hasTodoList && (
+                <View style={{ marginTop: 16 }}>
+                  <Text style={styles.label}>To-do List</Text>
+                  <View style={{ gap: 8, marginTop: 8 }}>
+                    {(formData.todoItems || []).map((item, index) => (
+                      <View key={item.id || String(index)} style={styles.todoItemContainer}>
+                        <View style={styles.todoRow}>
+                          <TouchableOpacity
+                            style={[styles.todoCheckbox, item.completed && styles.todoCheckboxChecked]}
+                            onPress={() => {
+                              const next = [...(formData.todoItems || [])];
+                              next[index] = { ...next[index], completed: !next[index].completed };
+                              setFormData(prev => ({ ...prev, todoItems: next }));
+                            }}
+                          >
+                            {item.completed && <Text style={styles.todoCheckmark}>✓</Text>}
+                          </TouchableOpacity>
+                          <TextInput
+                            style={[styles.input, styles.todoInput]}
+                            placeholder="Task description"
+                            placeholderTextColor="#71717a"
+                            value={item.description}
+                            onChangeText={(description) => {
+                              const next = [...(formData.todoItems || [])];
+                              next[index] = { ...next[index], description };
+                              setFormData(prev => ({ ...prev, todoItems: next }));
+                            }}
+                          />
+                          <TouchableOpacity
+                            style={styles.todoRemove}
+                            onPress={() => setFormData(prev => ({ ...prev, todoItems: (prev.todoItems || []).filter((_, i) => i !== index) }))}
+                          >
+                            <Text style={{ color: '#ef4444', fontWeight: '700' }}>×</Text>
+                          </TouchableOpacity>
+                        </View>
+                        <View style={styles.todoPriorityRow}>
+                          <Text style={styles.todoPriorityLabel}>Priority:</Text>
+                          <View style={styles.todoPriorityButtons}>
+                            {['low', 'medium', 'high'].map((priority) => (
+                              <TouchableOpacity
+                                key={priority}
+                                style={[
+                                  styles.todoPriorityButton,
+                                  item.priority === priority && styles.todoPriorityButtonActive,
+                                  priority === 'low' && item.priority === priority && styles.todoPriorityLow,
+                                  priority === 'medium' && item.priority === priority && styles.todoPriorityMedium,
+                                  priority === 'high' && item.priority === priority && styles.todoPriorityHigh,
+                                ]}
+                                onPress={() => {
+                                  const next = [...(formData.todoItems || [])];
+                                  next[index] = { ...next[index], priority: priority as 'low' | 'medium' | 'high' };
+                                  setFormData(prev => ({ ...prev, todoItems: next }));
+                                }}
+                              >
+                                <Text style={[
+                                  styles.todoPriorityButtonText,
+                                  item.priority === priority && styles.todoPriorityButtonTextActive
+                                ]}>
+                                  {priority.charAt(0).toUpperCase() + priority.slice(1)}
+                                </Text>
+                              </TouchableOpacity>
+                            ))}
+                          </View>
+                        </View>
+                      </View>
+                    ))}
+                    <TouchableOpacity
+                      style={styles.addTodoButton}
+                      onPress={() => setFormData(prev => ({ ...prev, todoItems: [...(prev.todoItems || []), { id: Date.now().toString(), description: '', completed: false }] }))}
+                    >
+                      <Text style={styles.addTodoText}>+ Add Task</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
-              </View>
-            )}
+              )}
+            </CollapsibleSection>
           </View>
 
-          <TouchableOpacity 
-            style={styles.createButton}
+          <TouchableOpacity
+            style={[styles.createButton, isCreating && { opacity: 0.6 }]}
             onPress={handleCreateEvent}
+            disabled={isCreating}
           >
-            <Text style={styles.createButtonText}>Create Event</Text>
+            <Text style={styles.createButtonText}>
+              {isCreating ? 'Creating Event...' : 'Create Event'}
+            </Text>
           </TouchableOpacity>
         </ScrollView>
 

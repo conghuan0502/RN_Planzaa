@@ -8,8 +8,8 @@ import {
   Alert,
 } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
-import { pickImage as pickFromLibrary, takePhoto as takePhotoFromCamera } from '../utils/imagePicker';
-import { requestCameraPermission, requestMediaPermission } from '../utils/permissions';
+import { pickImage as pickFromLibrary, takePhoto as takePhotoFromCamera } from '../../utils/imagePicker';
+import { openAppSettings } from '../../utils/permissions';
 
 interface PosterSelection {
   uri: string;
@@ -29,32 +29,58 @@ export const EventPosterSelector: React.FC<EventPosterSelectorProps> = ({
   const [isLoading, setIsLoading] = useState(false);
 
   const pickImage = async () => {
-    const hasPermission = await requestMediaPermission();
-    if (!hasPermission) return;
     setIsLoading(true);
     try {
       const asset = await pickFromLibrary();
-      if (asset && asset.uri) onImageSelect({ uri: asset.uri, fileName: asset.fileName, mimeType: asset.type as any });
+      if (asset && asset.uri) {
+        onImageSelect({ uri: asset.uri, fileName: asset.fileName, mimeType: asset.type as any });
+      }
     } catch (error) {
       console.error('pickImage error', error);
       const message = (error as any)?.message || 'Failed to pick image. Please try again.';
-      Alert.alert('Error', message);
+
+      // If permission is denied, show helpful message
+      if (message.toLowerCase().includes('permission')) {
+        Alert.alert(
+          'Permission Required',
+          'This app needs access to your photos to select an event poster. Please grant permission when prompted.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Open Settings', onPress: openAppSettings }
+          ]
+        );
+      } else {
+        Alert.alert('Error', message);
+      }
     } finally {
       setIsLoading(false);
     }
   };
 
   const takePhoto = async () => {
-    const hasPermission = await requestCameraPermission();
-    if (!hasPermission) return;
     setIsLoading(true);
     try {
       const asset = await takePhotoFromCamera();
-      if (asset && asset.uri) onImageSelect({ uri: asset.uri, fileName: asset.fileName, mimeType: asset.type as any });
+      if (asset && asset.uri) {
+        onImageSelect({ uri: asset.uri, fileName: asset.fileName, mimeType: asset.type as any });
+      }
     } catch (error) {
       console.error('takePhoto error', error);
       const message = (error as any)?.message || 'Failed to take photo. Please try again.';
-      Alert.alert('Error', message);
+
+      // If permission is denied, show helpful message
+      if (message.toLowerCase().includes('permission')) {
+        Alert.alert(
+          'Permission Required',
+          'This app needs access to your camera to take photos. Please grant permission when prompted.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Open Settings', onPress: openAppSettings }
+          ]
+        );
+      } else {
+        Alert.alert('Error', message);
+      }
     } finally {
       setIsLoading(false);
     }

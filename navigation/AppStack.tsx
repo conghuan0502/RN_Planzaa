@@ -3,7 +3,9 @@ import { Stack } from 'expo-router';
 
 /**
  * AppStack - Navigation stack for authenticated users
- * Contains main app screens including tabs and profile
+ * Handles main app navigation including:
+ * - (tabs): Bottom tab navigation (Home, Create, Profile)
+ * - (app): Additional authenticated screens (Event Details, Notifications, Settings, etc.)
  */
 export default function AppStack() {
   return (
@@ -14,46 +16,19 @@ export default function AppStack() {
         animation: 'fade',
       }}
     >
+      {/* Main Tab Navigation (Home, Create, Profile) */}
       <Stack.Screen
         name="(tabs)"
         options={{
-          title: 'Home',
+          headerShown: false,
         }}
       />
+
+      {/* Additional App Screens (Event Detail, Notifications, etc.) */}
       <Stack.Screen
-        name="(app)/profile"
+        name="(app)"
         options={{
-          title: 'User Profile',
-        }}
-      />
-      <Stack.Screen
-        name="(app)/profile-update"
-        options={{
-          title: 'Update Profile',
-        }}
-      />
-      <Stack.Screen
-        name="(app)/event-detail"
-        options={{
-          title: 'Event Details',
-        }}
-      />
-      <Stack.Screen
-        name="(app)/event-config"
-        options={{
-          title: 'Event Configuration',
-        }}
-      />
-      <Stack.Screen
-        name="(app)/notifications"
-        options={{
-          title: 'Notifications',
-        }}
-      />
-      <Stack.Screen
-        name="(app)/notification-settings"
-        options={{
-          title: 'Notification Settings',
+          headerShown: false,
         }}
       />
     </Stack>

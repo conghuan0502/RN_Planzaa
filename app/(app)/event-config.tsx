@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, View, Image, ScrollView, Pressable, Alert, TextInput, Switch } from 'react-native';
+import { StyleSheet, Text, View, Image, ScrollView, Pressable, Alert, TextInput, Switch, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -9,22 +9,27 @@ import { Event } from '../../types/event';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Platform } from 'react-native';
 import { getPosterUrl, hasValidPoster } from '../../utils/posterUtils';
+import eventService from '../../services/eventService';
 
 export default function EventConfig() {
   const { eventId } = useLocalSearchParams<{ eventId: string }>();
-  const { events } = useEvents();
+  const { events, refreshEvents } = useEvents();
   const { user } = useAuth();
   const [isEditing, setIsEditing] = useState(false);
-  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [showStartDatePicker, setShowStartDatePicker] = useState(false);
+  const [showEndDatePicker, setShowEndDatePicker] = useState(false);
   const [showStartTimePicker, setShowStartTimePicker] = useState(false);
   const [showEndTimePicker, setShowEndTimePicker] = useState(false);
-  
+
   // Find the event by ID
   const event = events.find(e => e.id === eventId);
-  
+
   // Form state for editing
   const [formData, setFormData] = useState<Partial<Event>>({});
-  const [selectedDate, setSelectedDate] = useState(new Date());
+  const [selectedStartDate, setSelectedStartDate] = useState(new Date());
+  const [selectedEndDate, setSelectedEndDate] = useState(new Date());
   const [selectedStartTime, setSelectedStartTime] = useState(new Date());
   const [selectedEndTime, setSelectedEndTime] = useState(new Date());
 
@@ -33,12 +38,48 @@ export default function EventConfig() {
       setFormData(event);
       // Parse date and time strings to Date objects
       try {
-        const dateParts = event.startDate.split(', ');
-        const month = dateParts[1].split(' ')[0];
-        const day = parseInt(dateParts[1].split(' ')[1]);
-        const year = parseInt(dateParts[2]);
-        const date = new Date(`${month} ${day}, ${year}`);
-        setSelectedDate(date);
+        // startDate is an ISO string from the API (e.g., "2024-12-21T00:00:00.000Z")
+        if (event.startDate) {
+          const date = new Date(event.startDate);
+          setSelectedStartDate(date);
+        }
+
+        // endDate for multi-day events
+        if (event.endDate) {
+          const date = new Date(event.endDate);
+          setSelectedEndDate(date);
+        } else if (event.startDate) {
+          // Default to same as start date if no end date
+          setSelectedEndDate(new Date(event.startDate));
+        }
+
+        // Parse time strings if they exist
+        if (event.startTime) {
+          // Create a date object for time picker (using today's date with the event time)
+          const timeParts = event.startTime.match(/(\d+):(\d+)\s*(AM|PM)/i);
+          if (timeParts) {
+            const hours = parseInt(timeParts[1]);
+            const minutes = parseInt(timeParts[2]);
+            const isPM = timeParts[3].toUpperCase() === 'PM';
+            const adjustedHours = isPM && hours !== 12 ? hours + 12 : (!isPM && hours === 12 ? 0 : hours);
+            const startTime = new Date();
+            startTime.setHours(adjustedHours, minutes, 0, 0);
+            setSelectedStartTime(startTime);
+          }
+        }
+
+        if (event.endTime) {
+          const timeParts = event.endTime.match(/(\d+):(\d+)\s*(AM|PM)/i);
+          if (timeParts) {
+            const hours = parseInt(timeParts[1]);
+            const minutes = parseInt(timeParts[2]);
+            const isPM = timeParts[3].toUpperCase() === 'PM';
+            const adjustedHours = isPM && hours !== 12 ? hours + 12 : (!isPM && hours === 12 ? 0 : hours);
+            const endTime = new Date();
+            endTime.setHours(adjustedHours, minutes, 0, 0);
+            setSelectedEndTime(endTime);
+          }
+        }
       } catch (error) {
         console.error('Error parsing date:', error);
       }
@@ -78,14 +119,29 @@ export default function EventConfig() {
     );
   }
 
+  const handleCancelEdit = () => {
+    // Reset form data to original event data
+    if (event) {
+      setFormData(event);
+      setIsEditing(false);
+    }
+  };
+
   const handleBack = () => {
     if (isEditing) {
       Alert.alert(
         'Discard Changes?',
         'Are you sure you want to discard your changes?',
         [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Discard', style: 'destructive', onPress: () => router.back() }
+          { text: 'Stay', style: 'cancel' },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => {
+              handleCancelEdit();
+              router.back();
+            }
+          }
         ]
       );
     } else {
@@ -93,10 +149,68 @@ export default function EventConfig() {
     }
   };
 
-  const handleSave = () => {
-    // TODO: Implement save functionality
-    Alert.alert('Success', 'Event updated successfully!');
-    setIsEditing(false);
+  const handleSave = async () => {
+    if (!eventId || !event) return;
+
+    // Validate required fields
+    if (!formData.title?.trim()) {
+      Alert.alert('Validation Error', 'Event title is required.');
+      return;
+    }
+
+    if (!formData.description?.trim()) {
+      Alert.alert('Validation Error', 'Event description is required.');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      // Prepare the update data - only send changed fields
+      const updateData: any = {};
+
+      if (formData.title !== event.title) updateData.title = formData.title;
+      if (formData.description !== event.description) updateData.description = formData.description;
+      if (formData.startDate !== event.startDate) updateData.startDate = formData.startDate;
+      if (formData.endDate !== event.endDate) updateData.endDate = formData.endDate;
+      if (formData.startTime !== event.startTime) updateData.startTime = formData.startTime;
+      if (formData.endTime !== event.endTime) updateData.endTime = formData.endTime;
+      if (formData.dressCode !== event.dressCode) updateData.dressCode = formData.dressCode;
+
+      // Handle location updates
+      if (formData.location?.name !== event.location?.name ||
+          formData.location?.address !== event.location?.address) {
+        updateData.location = formData.location;
+      }
+
+      // Check if there are any changes
+      if (Object.keys(updateData).length === 0) {
+        Alert.alert('No Changes', 'No changes were made to the event.');
+        setIsEditing(false);
+        return;
+      }
+
+      console.log('📤 Updating event with data:', updateData);
+
+      // Call the API to update the event
+      const updatedEvent = await eventService.updateEvent(eventId, updateData);
+
+      console.log('✅ Event updated successfully:', updatedEvent);
+
+      // Refresh events to get the latest data
+      await refreshEvents();
+
+      Alert.alert('Success', 'Event updated successfully!');
+      setIsEditing(false);
+    } catch (error: any) {
+      console.error('❌ Error updating event:', error);
+      console.error('Error details:', error.response?.data);
+      Alert.alert(
+        'Update Failed',
+        error.response?.data?.message || error.message || 'Failed to update event. Please try again.'
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleDelete = () => {
@@ -105,13 +219,35 @@ export default function EventConfig() {
       'Are you sure you want to delete this event? This action cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
-        { 
-          text: 'Delete', 
-          style: 'destructive', 
-          onPress: () => {
-            // TODO: Implement delete functionality
-            Alert.alert('Deleted', 'Event has been deleted.');
-            router.back();
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            if (!eventId) return;
+
+            setIsDeleting(true);
+            try {
+              // Call the API to delete the event
+              await eventService.deleteEvent(eventId);
+
+              // Navigate to home screen first to avoid rendering issues
+              router.replace('/(tabs)');
+
+              // Refresh events to remove the deleted event from the list
+              await refreshEvents();
+
+              // Show success message after navigation
+              setTimeout(() => {
+                Alert.alert('Success', 'Event has been deleted successfully.');
+              }, 300);
+            } catch (error: any) {
+              console.error('Error deleting event:', error);
+              setIsDeleting(false);
+              Alert.alert(
+                'Delete Failed',
+                error.response?.data?.message || error.message || 'Failed to delete event. Please try again.'
+              );
+            }
           }
         }
       ]
@@ -137,11 +273,21 @@ export default function EventConfig() {
     return date.toLocaleString('en-US', options);
   };
 
-  const handleDateChange = (event: any, date?: Date) => {
-    setShowDatePicker(false);
+  const handleStartDateChange = (event: any, date?: Date) => {
+    setShowStartDatePicker(false);
     if (date) {
-      setSelectedDate(date);
-      setFormData(prev => ({ ...prev, date: formatDate(date) }));
+      setSelectedStartDate(date);
+      // Store as ISO string for API compatibility
+      setFormData(prev => ({ ...prev, startDate: date.toISOString() }));
+    }
+  };
+
+  const handleEndDateChange = (event: any, date?: Date) => {
+    setShowEndDatePicker(false);
+    if (date) {
+      setSelectedEndDate(date);
+      // Store as ISO string for API compatibility
+      setFormData(prev => ({ ...prev, endDate: date.toISOString() }));
     }
   };
 
@@ -220,11 +366,23 @@ export default function EventConfig() {
         <View style={styles.headerActions}>
           {isEditing ? (
             <>
-              <Pressable onPress={() => setIsEditing(false)} style={styles.cancelButton}>
+              <Pressable
+                onPress={handleCancelEdit}
+                style={styles.cancelButton}
+                disabled={isSaving}
+              >
                 <Text style={styles.cancelButtonText}>Cancel</Text>
               </Pressable>
-              <Pressable onPress={handleSave} style={styles.saveButton}>
-                <Text style={styles.saveButtonText}>Save</Text>
+              <Pressable
+                onPress={handleSave}
+                style={[styles.saveButton, isSaving && styles.disabledButton]}
+                disabled={isSaving}
+              >
+                {isSaving ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Text style={styles.saveButtonText}>Save</Text>
+                )}
               </Pressable>
             </>
           ) : (
@@ -244,18 +402,12 @@ export default function EventConfig() {
         {/* Event Cover Image */}
         <View style={styles.imageSection}>
           <Image
-            source={{ 
+            source={{
               uri: getPosterUrl(event.poster) || ''
             }}
             style={styles.coverImage}
             resizeMode="cover"
           />
-          {isEditing && (
-            <Pressable style={styles.changeImageButton}>
-              <FontAwesome5 name="camera" size={16} color="#ffffff" />
-              <Text style={styles.changeImageText}>Change Image</Text>
-            </Pressable>
-          )}
         </View>
 
         {/* Event Content */}
@@ -263,8 +415,19 @@ export default function EventConfig() {
           {/* Event Title */}
           {renderEditableField('Event Title', event.title, 'title', 'Enter event title')}
 
-          {/* Date */}
-                      {renderDateField('Date', event.startDate, () => setShowDatePicker(true))}
+          {/* Start Date */}
+          {renderDateField(
+            'Start Date',
+            formData.startDate ? formatDate(new Date(formData.startDate)) : event.startDate ? formatDate(new Date(event.startDate)) : 'Not set',
+            () => setShowStartDatePicker(true)
+          )}
+
+          {/* End Date */}
+          {renderDateField(
+            'End Date',
+            formData.endDate ? formatDate(new Date(formData.endDate)) : event.endDate ? formatDate(new Date(event.endDate)) : formData.startDate ? formatDate(new Date(formData.startDate)) : 'Not set',
+            () => setShowEndDatePicker(true)
+          )}
 
           {/* Time */}
           <View style={styles.inputGroup}>
@@ -341,70 +504,25 @@ export default function EventConfig() {
           {/* Dress Code */}
           {renderEditableField('Dress Code', event.dressCode || '', 'dressCode', 'Enter dress code')}
 
-          {/* Event Settings */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Event Settings</Text>
-            
-            {/* RSVP Required */}
-            <View style={styles.settingRow}>
-              <View style={styles.settingInfo}>
-                <Text style={styles.settingLabel}>RSVP Required</Text>
-                <Text style={styles.settingDescription}>Guests must RSVP to attend</Text>
-              </View>
-              <Switch
-                value={formData.rsvpRequired ?? true}
-                onValueChange={(value) => setFormData(prev => ({ ...prev, rsvpRequired: value }))}
-                disabled={!isEditing}
-                trackColor={{ false: '#3f3f46', true: '#3b82f6' }}
-                thumbColor="#ffffff"
-              />
-            </View>
-
-            {/* Public Event */}
-            <View style={styles.settingRow}>
-              <View style={styles.settingInfo}>
-                <Text style={styles.settingLabel}>Public Event</Text>
-                <Text style={styles.settingDescription}>Anyone can see and join this event</Text>
-              </View>
-              <Switch
-                value={formData.isPublic ?? true}
-                onValueChange={(value) => setFormData(prev => ({ ...prev, isPublic: value }))}
-                disabled={!isEditing}
-                trackColor={{ false: '#3f3f46', true: '#3b82f6' }}
-                thumbColor="#ffffff"
-              />
-            </View>
-
-            {/* Max Attendees */}
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Max Attendees</Text>
-              {isEditing ? (
-                <TextInput
-                  style={styles.input}
-                  value={formData.maxAttendees?.toString() || ''}
-                  onChangeText={(text) => setFormData(prev => ({ ...prev, maxAttendees: parseInt(text) || undefined }))}
-                  placeholder="No limit"
-                  placeholderTextColor="#71717a"
-                  keyboardType="numeric"
-                />
-              ) : (
-                <View style={styles.readOnlyField}>
-                  <Text style={styles.readOnlyText}>
-                    {event.maxAttendees ? `${event.maxAttendees} people` : 'No limit'}
-                  </Text>
-                </View>
-              )}
-            </View>
-          </View>
-
           {/* Date Pickers */}
-          {showDatePicker && (
+          {showStartDatePicker && (
             <DateTimePicker
-              value={selectedDate}
+              value={selectedStartDate}
               mode="date"
               display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-              onChange={handleDateChange}
+              onChange={handleStartDateChange}
               minimumDate={new Date()}
+              textColor="#ffffff"
+            />
+          )}
+
+          {showEndDatePicker && (
+            <DateTimePicker
+              value={selectedEndDate}
+              mode="date"
+              display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+              onChange={handleEndDateChange}
+              minimumDate={selectedStartDate}
               textColor="#ffffff"
             />
           )}
@@ -432,9 +550,19 @@ export default function EventConfig() {
           {/* Danger Zone */}
           <View style={styles.dangerZone}>
             <Text style={styles.dangerZoneTitle}>Danger Zone</Text>
-            <Pressable style={styles.deleteButton} onPress={handleDelete}>
-              <FontAwesome5 name="trash" size={16} color="#ffffff" />
-              <Text style={styles.deleteButtonText}>Delete Event</Text>
+            <Pressable
+              style={[styles.deleteButton, isDeleting && styles.disabledButton]}
+              onPress={handleDelete}
+              disabled={isDeleting || isSaving}
+            >
+              {isDeleting ? (
+                <ActivityIndicator size="small" color="#ffffff" />
+              ) : (
+                <>
+                  <FontAwesome5 name="trash" size={16} color="#ffffff" />
+                  <Text style={styles.deleteButtonText}>Delete Event</Text>
+                </>
+              )}
             </Pressable>
           </View>
         </View>
@@ -505,6 +633,9 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 14,
     fontWeight: '600',
+  },
+  disabledButton: {
+    opacity: 0.5,
   },
   scrollView: {
     flex: 1,

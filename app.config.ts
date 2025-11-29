@@ -26,7 +26,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
           CFBundleURLName: 'planzaa',
           CFBundleURLSchemes: ['planzaa', 'exp']
         }
-      ]
+      ],
+      NSCalendarsUsageDescription: 'This app needs access to your calendar to add events.',
+      NSCalendarsWriteOnlyAccessUsageDescription: 'This app needs access to add events to your calendar.',
     },
 
   },
@@ -37,6 +39,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       backgroundColor: '#ffffff'
     },
     package: 'com.planzaa.app',
+    permissions: [
+      'READ_CALENDAR',
+      'WRITE_CALENDAR'
+    ],
+    googleServicesFile: './google-services.json',
 
     intentFilters: [
       {
@@ -67,8 +74,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         fonts: ['./assets/fonts/SpaceMono-Regular.ttf']
       }
     ],
-
-      ],
+    [
+      'expo-calendar',
+      {
+        calendarPermission: 'The app needs to access your calendar to add events.',
+      }
+    ],
+    '@react-native-firebase/app',
+    '@react-native-firebase/messaging',
+  ],
     experiments: {
     typedRoutes: true,
     tsconfigPaths: true

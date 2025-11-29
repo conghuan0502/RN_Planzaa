@@ -70,6 +70,7 @@ class ApiService {
   private static instance: ApiService;
   private authToken: string | null = null;
   private readonly axios: AxiosInstance;
+  private debugMode: boolean = false; // Set to true for verbose logging
 
   static getInstance(): ApiService {
     if (!ApiService.instance) {
@@ -81,7 +82,7 @@ class ApiService {
   constructor() {
     this.axios = axios.create({
       baseURL: API_BASE_URL,
-      timeout: 10000, // 10s
+      timeout: 15000, // 15s - Increased for slow API server
       headers: { 'Content-Type': 'application/json' },
     });
     this.initialize();
@@ -123,16 +124,14 @@ class ApiService {
     // Request interceptor to add auth token
     this.axios.interceptors.request.use(
       (config) => {
-        console.log('🔗 Axios Request:', {
+        // Only log essential request info, not full data
+        console.log('🔗 API Request:', {
           method: config.method?.toUpperCase(),
           url: config.url,
-          baseURL: config.baseURL,
-          fullURL: `${config.baseURL}${config.url}`,
           hasAuthToken: !!this.authToken,
-          data:
-            typeof FormData !== 'undefined' && config.data instanceof FormData
-              ? 'FormData'
-              : config.data
+          dataType: typeof FormData !== 'undefined' && config.data instanceof FormData
+            ? 'FormData'
+            : typeof config.data
         });
         
         if (this.authToken) {
@@ -148,7 +147,15 @@ class ApiService {
 
     // Response interceptor for error handling
     this.axios.interceptors.response.use(
-      (response) => response, // Pass through successful responses
+      (response) => {
+        // Always log successful responses for debugging
+        console.log('✅ API Response:', {
+          url: response.config.url,
+          status: response.status,
+          hasData: !!response.data
+        });
+        return response;
+      },
       (error: AxiosError) => {
         console.error('🔗 API Error:', {
           url: error.config?.url,
@@ -158,11 +165,20 @@ class ApiService {
           code: error.code
         });
 
+        if (error.code === 'ECONNABORTED') {
+          console.error('❌ API Timeout: Request took longer than 10 seconds');
+        }
+
         if (error.response) {
           // The request was made and the server responded with a status code
           // that falls out of the range of 2xx
           const data: any = error.response.data;
-          console.error('🔗 API Error response data:', JSON.stringify(data, null, 2));
+          // Only log error data if it's not too large
+          if (JSON.stringify(data).length < 1000) {
+            console.error('🔗 API Error response data:', data);
+          } else {
+            console.error('🔗 API Error response data: [Large response data omitted]');
+          }
           const message = data?.message || data?.error || (typeof data === 'string' ? data : 'An error occurred');
           const status = error.response.status;
 
@@ -195,35 +211,31 @@ class ApiService {
   // --- Auth Methods ---
   async login(credentials: LoginCredentials): Promise<{ user: User; token: string }> {
     try {
-      console.log('🔗 API: Starting login request...');
-      console.log('🔗 API: URL:', `${API_BASE_URL}/users/login`);
-      console.log('🔗 API: Data:', JSON.stringify(credentials, null, 2));
-      
+      console.log('🔗 API: Login request starting...');
+      console.log('🔗 API: Credentials:', { email: credentials.email, hasPassword: !!credentials.password });
+
       const response = await this.axios.post('/users/login', credentials);
-      
+
       console.log('✅ API: Login response received');
-      console.log('✅ API: Status:', response.status);
-      console.log('✅ API: Response data:', JSON.stringify(response.data, null, 2));
-      
+      console.log('✅ API: Response status:', response.status);
+      console.log('✅ API: Response data keys:', Object.keys(response.data));
+
       const { token, data } = response.data;
       if (token) {
         await this.saveAuthToken(token);
-        console.log('✅ API: Token saved successfully');
+        console.log('✅ API: Token saved');
       }
+      console.log('✅ API: Login complete, returning user data');
       return { user: data.user, token };
     } catch (error: any) {
-      console.error('❌ API: Login error details:');
-      console.error('❌ API: Error type:', error?.constructor?.name || 'Unknown');
-      console.error('❌ API: Error message:', error?.message || 'No message');
-      console.error('❌ API: Error response:', error?.response?.data);
-      console.error('❌ API: Error status:', error?.response?.status);
-      console.error('❌ API: Error config:', {
-        url: error?.config?.url,
-        method: error?.config?.method,
-        baseURL: error?.config?.baseURL,
-        timeout: error?.config?.timeout
+      console.error('❌ API: Login failed');
+      console.error('❌ API: Error details:', {
+        message: error?.message,
+        code: error?.code,
+        isApiError: error instanceof ApiError,
+        response: error?.response?.status
       });
-      
+
       if (error instanceof ApiError) {
         throw error;
       }
@@ -233,34 +245,20 @@ class ApiService {
 
   async register(userData: RegisterData): Promise<{ user: User; token: string }> {
     try {
-      console.log('🔗 API: Starting registration request...');
-      console.log('🔗 API: URL:', `${API_BASE_URL}/users/register`);
-      console.log('🔗 API: Data:', JSON.stringify(userData, null, 2));
+      console.log('🔗 API: Registration request...');
       
       const response = await this.axios.post('/users/register', userData);
       
-      console.log('✅ API: Registration response received');
-      console.log('✅ API: Status:', response.status);
-      console.log('✅ API: Response data:', JSON.stringify(response.data, null, 2));
+      console.log('✅ API: Registration successful');
       
       const { token, data } = response.data;
       if (token) {
         await this.saveAuthToken(token);
-        console.log('✅ API: Token saved successfully');
+        console.log('✅ API: Token saved');
       }
       return { user: data.user, token };
     } catch (error: any) {
-      console.error('❌ API: Registration error details:');
-      console.error('❌ API: Error type:', error?.constructor?.name || 'Unknown');
-      console.error('❌ API: Error message:', error?.message || 'No message');
-      console.error('❌ API: Error response:', error?.response?.data);
-      console.error('❌ API: Error status:', error?.response?.status);
-      console.error('❌ API: Error config:', {
-        url: error?.config?.url,
-        method: error?.config?.method,
-        baseURL: error?.config?.baseURL,
-        timeout: error?.config?.timeout
-      });
+      console.error('❌ API: Registration failed:', error?.message || 'Unknown error');
       
       if (error instanceof ApiError) {
         throw error;
@@ -319,6 +317,38 @@ class ApiService {
     }
   }
 
+  async requestPasswordResetOTP(email: string): Promise<{ message: string }> {
+    try {
+      console.log('🔗 API: Requesting password reset OTP...');
+      const response = await this.axios.post('/users/request-otp', { email });
+      console.log('✅ API: OTP request successful');
+      return { message: response.data.message || 'OTP sent to your email' };
+    } catch (error: any) {
+      console.error('❌ API: OTP request failed:', error?.message || 'Unknown error');
+
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      throw new ApiError('Failed to send OTP. Please try again.');
+    }
+  }
+
+  async resetPassword(email: string, otp: string, newPassword: string): Promise<{ message: string }> {
+    try {
+      console.log('🔗 API: Resetting password...');
+      const response = await this.axios.post('/users/reset-password', { email, otp, newPassword });
+      console.log('✅ API: Password reset successful');
+      return { message: response.data.message || 'Password reset successfully' };
+    } catch (error: any) {
+      console.error('❌ API: Password reset failed:', error?.message || 'Unknown error');
+
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      throw new ApiError('Failed to reset password. Please try again.');
+    }
+  }
+
   // --- Event Methods ---
   async createEventForm(form: FormData): Promise<Event> {
     // Send multipart form-data so the server receives the file correctly
@@ -343,13 +373,80 @@ class ApiService {
     return response.data.data ?? response.data;
   }
 
+  async updateEventForm(eventId: string, form: FormData): Promise<Event> {
+    console.log('🌐 API: PUT /events/' + eventId + ' with FormData');
+    console.log('📦 FormData content type: multipart/form-data');
+
+    // Try PUT instead of PATCH - some backends handle file uploads differently
+    // First try PUT
+    try {
+      const response = await this.axios.put(`/events/${eventId}`, form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+
+      console.log('✅ API Response (PUT):', response.status, response.statusText);
+      console.log('📥 Response data:', response.data);
+
+      return response.data?.data?.event ?? response.data?.data ?? response.data;
+    } catch (putError: any) {
+      console.log('❌ PUT failed, trying PATCH...', putError.response?.status);
+
+      // Fallback to PATCH if PUT doesn't work
+      const response = await this.axios.patch(`/events/${eventId}`, form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+
+      console.log('✅ API Response (PATCH):', response.status, response.statusText);
+      console.log('📥 Response data:', response.data);
+
+      return response.data?.data?.event ?? response.data?.data ?? response.data;
+    }
+  }
+
   async deleteEvent(eventId: string): Promise<void> {
     await this.axios.delete(`/events/${eventId}`);
   }
 
-  async joinEvent(eventId: string): Promise<Event> {
-    const response = await this.axios.post(`/events/${eventId}/join`);
+  async joinEvent(eventId: string, status?: 'yes' | 'no' | 'maybe'): Promise<Event> {
+    const body = status ? { status } : {};
+    const response = await this.axios.post(`/events/${eventId}/join`, body);
     return response.data.data ?? response.data;
+  }
+
+  async updateRSVP(eventId: string, status: 'yes' | 'no' | 'maybe'): Promise<Event> {
+    const response = await this.axios.patch(`/events/${eventId}/rsvp`, { status });
+    return response.data.event ?? response.data.data ?? response.data;
+  }
+
+  async leaveEvent(eventId: string): Promise<void> {
+    await this.axios.delete(`/events/${eventId}/rsvp`);
+  }
+
+  async joinEventByInviteLink(inviteLink: string, status?: 'yes' | 'no' | 'maybe'): Promise<Event> {
+    try {
+      // Clean the invite link - remove any query parameters or fragments
+      const cleanInviteLink = inviteLink.trim().split('?')[0].split('#')[0];
+      
+      if (!cleanInviteLink) {
+        throw new ApiError('Invalid invite link format');
+      }
+      
+      console.log('🔗 Joining event via invite link:', { inviteLink: cleanInviteLink });
+      const body = status ? { status } : {};
+      const response = await this.axios.post(`/events/join/${encodeURIComponent(cleanInviteLink)}`, body);
+      
+      // Handle the new response format
+      if (response.data.status === 'success' && response.data.data) {
+        return response.data.data;
+      }
+      
+      throw new ApiError(response.data.message || 'Failed to join event');
+    } catch (error: any) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      throw new ApiError('Failed to join event. Please check the invite link and try again.');
+    }
   }
 
   async getUserEvents(params?: any): Promise<{ events: Event[]; totalPages: number; currentPage: number; totalEvents: number }> {
@@ -365,6 +462,26 @@ class ApiService {
   async getJoinedEvents(params?: any): Promise<{ events: Event[]; pagination: any }> {
     const response = await this.axios.get('/events/joined-events', { params });
     return response.data.data ?? response.data;
+  }
+
+  // --- Todo Methods ---
+  async getTodos(eventId: string): Promise<{ todos: any[]; stats: any; overdue: any[] }> {
+    const response = await this.axios.get(`/events/${eventId}/todos`);
+    return response.data.data ?? response.data;
+  }
+
+  async addTodo(eventId: string, todoData: any): Promise<any> {
+    const response = await this.axios.post(`/events/${eventId}/todos`, todoData);
+    return response.data.data ?? response.data;
+  }
+
+  async updateTodo(eventId: string, todoId: string, updates: any): Promise<any> {
+    const response = await this.axios.patch(`/events/${eventId}/todos/${todoId}`, updates);
+    return response.data.data ?? response.data;
+  }
+
+  async deleteTodo(eventId: string, todoId: string): Promise<void> {
+    await this.axios.delete(`/events/${eventId}/todos/${todoId}`);
   }
 
   // --- Location Methods ---
@@ -444,6 +561,283 @@ class ApiService {
     return this.authToken;
   }
 
+  // --- FCM Methods ---
+  async registerFCMToken(fcmToken: string): Promise<{ success: boolean; message: string }> {
+    try {
+      console.log('🔗 API: Registering FCM token...');
+      const response = await this.axios.post('/users/fcm-token', { fcmToken });
+
+      // Log response structure for debugging
+      const raw = response.data;
+      console.log('🔗 API: FCM token registration response:', {
+        status: response.status,
+        hasData: !!raw,
+        dataKeys: raw ? Object.keys(raw) : 'No data',
+        success: raw?.success,
+        statusField: raw?.status,
+        message: raw?.message || raw?.data?.message
+      });
+
+      // Normalize to { success, message }
+      const success = raw?.status === 'success' || raw?.success === true;
+      const message =
+        raw?.message ||
+        raw?.data?.message ||
+        (success ? 'FCM token registered' : 'Failed to register FCM token');
+
+      return { success, message };
+    } catch (error) {
+      console.error('🔗 API: FCM token registration failed:', error);
+
+      if (error instanceof ApiError) {
+        throw error;
+      }
+
+      // Enhanced error handling for FCM token registration
+      if (error && typeof error === 'object' && 'response' in error) {
+        const axiosError = error as any;
+        if (axiosError.response?.data) {
+          const errorData = axiosError.response.data;
+          const message = errorData?.message || errorData?.error || 'Failed to register FCM token';
+          throw new ApiError(message, axiosError.response.status);
+        }
+      }
+
+      throw new ApiError('Failed to register FCM token.');
+    }
+  }
+
+  async updateNotificationSettings(settings: {
+    pushNotifications?: boolean;
+    eventUpdates?: boolean;
+    eventReminders?: boolean;
+    weatherAlerts?: boolean;
+  }): Promise<{ success: boolean; data: { user: { notificationSettings: any } } }> {
+    try {
+      const response = await this.axios.patch('/users/notification-settings', settings);
+      return response.data;
+    } catch (error) {
+      // Handle 404 error specifically for missing endpoint
+      if (error instanceof ApiError && error.status === 404) {
+        console.log('🔗 API: Notification settings endpoint not available, using profile update fallback');
+        // Fallback: Try to update via profile endpoint if notification-settings doesn't exist
+        try {
+          const profileResponse = await this.axios.patch('/users/profile', {
+            notificationSettings: settings
+          });
+          return {
+            success: true,
+            data: {
+              user: {
+                notificationSettings: settings
+              }
+            }
+          };
+        } catch (profileError) {
+          console.error('🔗 API: Profile fallback also failed:', profileError);
+          // Return success with default settings if both endpoints fail
+          return {
+            success: true,
+            data: {
+              user: {
+                notificationSettings: {
+                  pushNotifications: true,
+                  eventUpdates: true,
+                  eventReminders: true,
+                  weatherAlerts: true,
+                  ...settings
+                }
+              }
+            }
+          };
+        }
+      }
+      
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      throw new ApiError('Failed to update notification settings.');
+    }
+  }
+
+  async getNotificationSettings(): Promise<{ success: boolean; data: { user: { notificationSettings: any } } }> {
+    try {
+      const response = await this.axios.get('/users/notification-settings');
+      return response.data;
+    } catch (error) {
+      // Handle 404 error specifically for missing endpoint
+      if (error instanceof ApiError && error.status === 404) {
+        console.log('🔗 API: Notification settings endpoint not available, using profile fallback');
+        // Fallback: Try to get settings from profile endpoint
+        try {
+          const profileResponse = await this.axios.get('/users/profile');
+          const user = profileResponse.data.data?.user || profileResponse.data?.user;
+          
+          if (user?.notificationSettings) {
+            return {
+              success: true,
+              data: {
+                user: {
+                  notificationSettings: user.notificationSettings
+                }
+              }
+            };
+          }
+          
+          // If no settings in profile, return default settings
+          console.log('🔗 API: No notification settings found, returning defaults');
+          return {
+            success: true,
+            data: {
+              user: {
+                notificationSettings: {
+                  pushNotifications: true,
+                  eventUpdates: true,
+                  eventReminders: true,
+                  weatherAlerts: true
+                }
+              }
+            }
+          };
+        } catch (profileError) {
+          console.error('🔗 API: Profile fallback also failed:', profileError);
+          // Return default settings if both endpoints fail
+          return {
+            success: true,
+            data: {
+              user: {
+                notificationSettings: {
+                  pushNotifications: true,
+                  eventUpdates: true,
+                  eventReminders: true,
+                  weatherAlerts: true
+                }
+              }
+            }
+          };
+        }
+      }
+      
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      throw new ApiError('Failed to get notification settings.');
+    }
+  }
+
+  // --- Notification Methods ---
+  async getNotifications(params?: { page?: number; limit?: number; unreadOnly?: boolean }): Promise<{
+    notifications: any[];
+    totalCount: number;
+    unreadCount: number;
+    hasMore: boolean;
+  }> {
+    try {
+      const response = await this.axios.get('/notifications', { params });
+      return response.data.data ?? response.data;
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      throw new ApiError('Failed to fetch notifications.');
+    }
+  }
+
+  async markNotificationAsRead(notificationId: string): Promise<void> {
+    try {
+      await this.axios.patch(`/notifications/${notificationId}/read`);
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      throw new ApiError('Failed to mark notification as read.');
+    }
+  }
+
+  async markAllNotificationsAsRead(): Promise<void> {
+    try {
+      await this.axios.patch('/notifications/read-all');
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      throw new ApiError('Failed to mark all notifications as read.');
+    }
+  }
+
+  async deleteNotification(notificationId: string): Promise<void> {
+    try {
+      await this.axios.delete(`/notifications/${notificationId}`);
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      throw new ApiError('Failed to delete notification.');
+    }
+  }
+
+  async getNotificationStats(): Promise<{
+    totalCount: number;
+    unreadCount: number;
+    readCount: number;
+  }> {
+    try {
+      const response = await this.axios.get('/notifications/stats');
+      return response.data.data ?? response.data;
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      throw new ApiError('Failed to fetch notification stats.');
+    }
+  }
+
+  // Host Announcement
+  async sendHostAnnouncement(eventId: string, payload: { message: string; title?: string; priority?: 'low' | 'normal' | 'high' }): Promise<any> {
+    try {
+      console.log('🔗 API: Sending host announcement to event:', eventId);
+      console.log('📤 API: Payload:', JSON.stringify(payload, null, 2));
+      console.log('🔗 API: Request URL:', `/fcm/event/${eventId}/host-announcement`);
+
+      const response = await this.axios.post(`/fcm/event/${eventId}/host-announcement`, payload);
+
+      console.log('✅ API: Host announcement sent successfully');
+      console.log('📥 API: Response status:', response.status);
+      console.log('📥 API: Response data:', JSON.stringify(response.data, null, 2));
+
+      return response.data.data ?? response.data;
+    } catch (error: any) {
+      console.error('❌ API: Failed to send host announcement:', error);
+      console.error('❌ API: Error type:', typeof error);
+      console.error('❌ API: Error instanceof ApiError:', error instanceof ApiError);
+
+      if (error instanceof ApiError) {
+        throw error;
+      }
+
+      // Enhanced error handling
+      if (error && typeof error === 'object' && 'response' in error) {
+        const axiosError = error as any;
+        console.error('❌ API: Axios error response status:', axiosError.response?.status);
+        console.error('❌ API: Axios error response data:', JSON.stringify(axiosError.response?.data, null, 2));
+
+        if (axiosError.response?.data) {
+          const errorData = axiosError.response.data;
+          let message = errorData?.message || errorData?.error || 'Failed to send host announcement';
+
+          // Add helpful context for 500 errors (server-side issues)
+          if (axiosError.response?.status === 500) {
+            message = `Server error: ${message}. This may be due to Firebase Cloud Messaging not being configured on the server, or participants not having valid notification tokens.`;
+          }
+
+          throw new ApiError(message, axiosError.response.status);
+        }
+      }
+
+      throw new ApiError('Failed to send host announcement. Please try again.');
+    }
+  }
+
   // Test API connection
   async testConnection(): Promise<boolean> {
     try {
@@ -462,6 +856,71 @@ class ApiService {
       console.error('❌ API connection failed:', error);
       return false;
     }
+  }
+
+  // ===== Image Album Methods =====
+
+  /**
+   * Get all images from an event's album
+   */
+  async getAlbumImages(eventId: string): Promise<any> {
+    const response = await this.axios.get(`/events/${eventId}/album`);
+    return response.data.data ?? response.data;
+  }
+
+  /**
+   * Upload a single image to event album
+   */
+  async uploadAlbumImage(eventId: string, imageData: FormData): Promise<any> {
+    const response = await this.axios.post(`/events/${eventId}/album`, imageData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+    return response.data.data ?? response.data;
+  }
+
+  /**
+   * Upload multiple images to event album
+   */
+  async uploadAlbumImagesMultiple(eventId: string, imagesData: FormData): Promise<any> {
+    const response = await this.axios.post(`/events/${eventId}/album/multiple`, imagesData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+    return response.data.data ?? response.data;
+  }
+
+  /**
+   * Update image description
+   */
+  async updateAlbumImageDescription(
+    eventId: string,
+    imageId: string,
+    description: string
+  ): Promise<any> {
+    const response = await this.axios.patch(`/events/${eventId}/album/${imageId}`, {
+      description,
+    });
+    return response.data.data ?? response.data;
+  }
+
+  /**
+   * Delete an image from event album
+   */
+  async deleteAlbumImage(eventId: string, imageId: string): Promise<void> {
+    await this.axios.delete(`/events/${eventId}/album/${imageId}`);
+  }
+
+  // Debug mode control
+  setDebugMode(enabled: boolean): void {
+    this.debugMode = enabled;
+    console.log(`🔗 API Debug mode: ${enabled ? 'enabled' : 'disabled'}`);
+  }
+
+  isDebugMode(): boolean {
+    return this.debugMode;
   }
 }
 

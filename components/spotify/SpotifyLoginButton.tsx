@@ -1,6 +1,6 @@
 import React from 'react';
 import { TouchableOpacity, Text, StyleSheet, ActivityIndicator } from 'react-native';
-import { useSpotifyAuth } from '../hooks';
+import { useSpotifyAuth } from '../../hooks';
 
 interface SpotifyLoginButtonProps {
   onSuccess?: () => void;
@@ -37,7 +37,7 @@ export function SpotifyLoginButton({ onSuccess, onError }: SpotifyLoginButtonPro
     return () => clearError();
   }, [clearError]);
 
-  const buttonText = isAuthenticated ? 'Disconnect Spotify' : 'Connect Spotify';
+  const buttonText = isAuthenticated ? 'Disconnect Spotify' : 'Connect Spotify for Playlists';
   const buttonColor = isAuthenticated ? '#ef4444' : '#1DB954';
 
   const handleReset = async () => {

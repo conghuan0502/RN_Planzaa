@@ -4,9 +4,27 @@ import { ExpoRoot } from 'expo-router';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { AuthProvider } from './contexts/AuthContext';
+import { NotificationProvider } from './contexts/NotificationContext';
+import { firebaseService } from './config/firebase';
+import { notificationHandler } from './services/notificationHandler';
+
+// Initialize Firebase early - this must be imported first
+import './config/firebase';
 
 // Keep the splash screen visible while we fetch resources
 SplashScreen.preventAutoHideAsync();
+
+// Register background message handler
+firebaseService.setBackgroundMessageHandler(async remoteMessage => {
+  console.log('🔥 FCM: Background message received:', remoteMessage);
+  
+  try {
+    // Delegate to notification handler
+    notificationHandler.handleBackgroundMessage(remoteMessage);
+  } catch (error) {
+    console.error('🔥 FCM: Error processing background message:', error);
+  }
+});
 
 export default function App() {
   const colorScheme = useColorScheme();
@@ -27,7 +45,5 @@ export default function App() {
     return null;
   }
 
-  return (
-    <ExpoRoot context={require.context('./app')} />
-  );
+  return <ExpoRoot context={require.context('./app')} />;
 } 

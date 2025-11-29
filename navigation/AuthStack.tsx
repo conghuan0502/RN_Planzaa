@@ -3,7 +3,7 @@ import { Stack } from 'expo-router';
 
 /**
  * AuthStack - Navigation stack for unauthenticated users
- * Contains login, signup, and forgot password screens
+ * Handles all authentication-related screens including welcome, login, signup, etc.
  */
 export default function AuthStack() {
   return (
@@ -14,34 +14,20 @@ export default function AuthStack() {
         animation: 'fade',
       }}
     >
+      {/* Welcome/Landing Screen */}
       <Stack.Screen
-        name="login"
+        name="index"
         options={{
-          title: 'Login',
+          headerShown: false,
         }}
       />
+
+      {/* Auth Flow Screens (login, signup, forgot-password, etc.) */}
       <Stack.Screen
-        name="signup"
+        name="(auth)"
         options={{
-          title: 'Sign Up',
-        }}
-      />
-      <Stack.Screen
-        name="forgot-password"
-        options={{
-          title: 'Forgot Password',
-        }}
-      />
-      <Stack.Screen
-        name="connection-test"
-        options={{
-          title: 'Test Connection',
-        }}
-      />
-      <Stack.Screen
-        name="api-status"
-        options={{
-          title: 'API Status',
+          headerShown: false,
+          animation: 'slide_from_right',
         }}
       />
     </Stack>

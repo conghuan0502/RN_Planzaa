@@ -1,126 +1,120 @@
 import { Notification } from '../contexts/NotificationContext';
+import { apiService } from './api';
+import { ApiNotification, NotificationType, NOTIFICATION_TYPE_MAP } from '../types/notification';
 
 class NotificationService {
-  private baseUrl = 'https://api.planzaa.com'; // Replace with your actual API URL
-
-  async getNotifications(): Promise<Notification[]> {
+  async getNotifications(params?: { page?: number; limit?: number; unreadOnly?: boolean }): Promise<Notification[]> {
     try {
-      // In a real app, this would be an API call
-      // const response = await fetch(`${this.baseUrl}/notifications`, {
-      //   headers: {
-      //     'Authorization': `Bearer ${token}`,
-      //     'Content-Type': 'application/json',
-      //   },
-      // });
-      // return await response.json();
+      // Check if user is authenticated before making API call
+      if (!apiService.isAuthenticated()) {
+        console.log('⚠️ NotificationService: User not authenticated, skipping API call');
+        return [];
+      }
 
-      // For now, return mock data
-      return [
-        {
-          id: '1',
-          type: 'event',
-          title: 'New Event Created',
-          message: 'Sarah created "Weekend Beach Party" - check it out!',
-          timestamp: new Date(Date.now() - 5 * 60 * 1000),
-          isRead: false,
-          eventId: 'event-1',
-        },
-        {
-          id: '2',
-          type: 'rsvp',
-          title: 'RSVP Confirmed',
-          message: 'You confirmed your attendance for "Tech Meetup 2024"',
-          timestamp: new Date(Date.now() - 15 * 60 * 1000),
-          isRead: false,
-          eventId: 'event-2',
-        },
-        {
-          id: '3',
-          type: 'reminder',
-          title: 'Event Reminder',
-          message: 'Your event "Birthday Party" starts in 2 hours',
-          timestamp: new Date(Date.now() - 30 * 60 * 1000),
-          isRead: true,
-          eventId: 'event-3',
-        },
-        {
-          id: '4',
-          type: 'system',
-          title: 'Welcome to Planzaa!',
-          message: 'Get started by creating your first event or exploring events near you.',
-          timestamp: new Date(Date.now() - 2 * 60 * 60 * 1000),
-          isRead: true,
-        },
-        {
-          id: '5',
-          type: 'event',
-          title: 'Event Updated',
-          message: 'The location for "Music Festival" has been updated',
-          timestamp: new Date(Date.now() - 3 * 60 * 60 * 1000),
-          isRead: true,
-          eventId: 'event-4',
-        },
-      ];
+      console.log('🔗 Fetching notifications from API with params:', params);
+      const response = await apiService.getNotifications(params);
+
+      // Transform API notifications to our local notification format
+      const notifications: Notification[] = response.notifications.map((apiNotification: ApiNotification) => ({
+        id: apiNotification.id,
+        type: this.mapNotificationType(apiNotification.type),
+        title: apiNotification.title,
+        message: apiNotification.body,
+        timestamp: new Date(apiNotification.createdAt),
+        isRead: apiNotification.isRead,
+        eventId: apiNotification.data?.eventId,
+        actionUrl: apiNotification.data?.actionUrl,
+      }));
+
+      console.log(`✅ Fetched ${notifications.length} notifications from API`);
+      return notifications;
     } catch (error) {
-      console.error('Error fetching notifications:', error);
-      throw error;
+      console.error('❌ Error fetching notifications:', error);
+
+      // Return empty array on error to prevent app crashes
+      // In production, you might want to show cached notifications or an error state
+      return [];
     }
+  }
+
+  private mapNotificationType(apiType: NotificationType): Notification['type'] {
+    switch (apiType) {
+      case 'event_created':
+      case 'event_updated':
+      case 'event_cancelled':
+        return 'event';
+      case 'event_reminder_24h':
+      case 'event_reminder_2h':
+      case 'event_reminder_30m':
+        return 'reminder';
+      case 'rsvp_confirmed':
+      case 'rsvp_declined':
+      case 'rsvp_maybe':
+        return 'rsvp';
+      case 'host_announcement':
+      case 'weather_alert':
+      case 'system':
+      default:
+        return 'system';
+    }
+  }
+
+  // Helper method to get notification type info for UI
+  getNotificationTypeInfo(apiType: NotificationType) {
+    return NOTIFICATION_TYPE_MAP[apiType] || NOTIFICATION_TYPE_MAP.system;
   }
 
   async markAsRead(notificationId: string): Promise<void> {
     try {
-      // In a real app, this would be an API call
-      // await fetch(`${this.baseUrl}/notifications/${notificationId}/read`, {
-      //   method: 'PUT',
-      //   headers: {
-      //     'Authorization': `Bearer ${token}`,
-      //     'Content-Type': 'application/json',
-      //   },
-      // });
-
-      // For now, just simulate success
-      console.log(`Marked notification ${notificationId} as read`);
+      console.log(`🔗 Marking notification ${notificationId} as read...`);
+      await apiService.markNotificationAsRead(notificationId);
+      console.log(`✅ Notification ${notificationId} marked as read`);
     } catch (error) {
-      console.error('Error marking notification as read:', error);
+      console.error('❌ Error marking notification as read:', error);
       throw error;
     }
   }
 
   async markAllAsRead(): Promise<void> {
     try {
-      // In a real app, this would be an API call
-      // await fetch(`${this.baseUrl}/notifications/read-all`, {
-      //   method: 'PUT',
-      //   headers: {
-      //     'Authorization': `Bearer ${token}`,
-      //     'Content-Type': 'application/json',
-      //   },
-      // });
-
-      // For now, just simulate success
-      console.log('Marked all notifications as read');
+      console.log('🔗 Marking all notifications as read...');
+      await apiService.markAllNotificationsAsRead();
+      console.log('✅ All notifications marked as read');
     } catch (error) {
-      console.error('Error marking all notifications as read:', error);
+      console.error('❌ Error marking all notifications as read:', error);
       throw error;
     }
   }
 
   async deleteNotification(notificationId: string): Promise<void> {
     try {
-      // In a real app, this would be an API call
-      // await fetch(`${this.baseUrl}/notifications/${notificationId}`, {
-      //   method: 'DELETE',
-      //   headers: {
-      //     'Authorization': `Bearer ${token}`,
-      //     'Content-Type': 'application/json',
-      //   },
-      // });
-
-      // For now, just simulate success
-      console.log(`Deleted notification ${notificationId}`);
+      console.log(`🔗 Deleting notification ${notificationId}...`);
+      await apiService.deleteNotification(notificationId);
+      console.log(`✅ Notification ${notificationId} deleted`);
     } catch (error) {
-      console.error('Error deleting notification:', error);
+      console.error('❌ Error deleting notification:', error);
       throw error;
+    }
+  }
+
+  async getNotificationStats(): Promise<{
+    totalCount: number;
+    unreadCount: number;
+    readCount: number;
+  }> {
+    try {
+      console.log('🔗 Fetching notification stats...');
+      const stats = await apiService.getNotificationStats();
+      console.log('✅ Notification stats fetched:', stats);
+      return stats;
+    } catch (error) {
+      console.error('❌ Error fetching notification stats:', error);
+      // Return default stats on error
+      return {
+        totalCount: 0,
+        unreadCount: 0,
+        readCount: 0,
+      };
     }
   }
 
@@ -134,7 +128,7 @@ class NotificationService {
   }> {
     try {
       // In a real app, this would be an API call
-      // const response = await fetch(`${this.baseUrl}/notification-preferences`, {
+      // const response = await fetch(`${this.getBaseUrl()}/notification-preferences`, {
       //   headers: {
       //     'Authorization': `Bearer ${token}`,
       //     'Content-Type': 'application/json',
@@ -167,7 +161,7 @@ class NotificationService {
   }): Promise<void> {
     try {
       // In a real app, this would be an API call
-      // await fetch(`${this.baseUrl}/notification-preferences`, {
+      // await fetch(`${this.getBaseUrl()}/notification-preferences`, {
       //   method: 'PUT',
       //   headers: {
       //     'Authorization': `Bearer ${token}`,

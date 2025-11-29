@@ -2,32 +2,31 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StyleSheet } from 'react-native';
-import { useEffect } from 'react';
-import { EventProvider } from '../contexts/EventContext';
 import { AuthProvider } from '../contexts/AuthContext';
+import { EventProvider } from '../contexts/EventContext';
 import { NotificationProvider } from '../contexts/NotificationContext';
 import RootNavigator from '../navigation/RootNavigator';
-import { spotifyService } from '../services/spotify';
+import { NotificationListener } from '../components/notifications';
 
+/**
+ * RootLayout - App entry point with providers
+ * Wraps RootNavigator with all necessary context providers
+ */
 export default function RootLayout() {
-  useEffect(() => {
-    // Initialize Spotify service on app start
-    spotifyService.initialize().catch(console.error);
-  }, []);
-
   return (
-    <AuthProvider>
-      <EventProvider>
-        <NotificationProvider>
-          <GestureHandlerRootView style={styles.container}>
-            <SafeAreaProvider>
+    <GestureHandlerRootView style={styles.container}>
+      <SafeAreaProvider>
+        <AuthProvider>
+          <EventProvider>
+            <NotificationProvider>
               <StatusBar style="light" />
+              <NotificationListener />
               <RootNavigator />
-            </SafeAreaProvider>
-          </GestureHandlerRootView>
-        </NotificationProvider>
-      </EventProvider>
-    </AuthProvider>
+            </NotificationProvider>
+          </EventProvider>
+        </AuthProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 

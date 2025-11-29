@@ -187,6 +187,36 @@ class AuthService {
     return this.authToken;
   }
 
+  async requestPasswordResetOTP(email: string): Promise<{ message: string }> {
+    try {
+      console.log('🔄 AuthService: Requesting password reset OTP...');
+      const response = await apiService.requestPasswordResetOTP(email);
+      console.log('✅ AuthService: OTP request successful');
+      return response;
+    } catch (error) {
+      console.error('❌ AuthService: OTP request failed:', error);
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      throw new Error('Failed to send OTP. Please try again.');
+    }
+  }
+
+  async resetPassword(email: string, otp: string, newPassword: string): Promise<{ message: string }> {
+    try {
+      console.log('🔄 AuthService: Resetting password...');
+      const response = await apiService.resetPassword(email, otp, newPassword);
+      console.log('✅ AuthService: Password reset successful');
+      return response;
+    } catch (error) {
+      console.error('❌ AuthService: Password reset failed:', error);
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      throw new Error('Failed to reset password. Please try again.');
+    }
+  }
+
   // Validation methods
   validateEmail(email: string): { isValid: boolean; error?: string } {
     if (!email) return { isValid: false, error: 'Email is required' };

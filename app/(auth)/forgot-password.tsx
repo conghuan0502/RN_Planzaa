@@ -1,18 +1,19 @@
 import { useState, useCallback } from 'react';
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
-  ScrollView, 
-  TouchableOpacity, 
-  KeyboardAvoidingView, 
-  Platform, 
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  KeyboardAvoidingView,
+  Platform,
   Alert,
   ActivityIndicator,
   TextInput
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
+import authService from '../../services/authService';
 
 // Validation function
 const validateEmail = (email: string): string => {
@@ -51,17 +52,25 @@ export default function ForgotPassword() {
     setError('');
 
     try {
-      // Simulate API call
-      await new Promise(resolve => setTimeout(resolve, 2000));
-      
+      await authService.requestPasswordResetOTP(email);
+
       setIsSuccess(true);
       Alert.alert(
-        'Reset Link Sent',
-        'If an account with that email exists, we\'ve sent a password reset link.',
-        [{ text: 'OK', onPress: () => router.back() }]
+        'OTP Sent',
+        'We\'ve sent a 6-digit code to your email. Please check your inbox.',
+        [
+          {
+            text: 'OK',
+            onPress: () => router.push({
+              pathname: '/(auth)/reset-password-confirm',
+              params: { email }
+            })
+          }
+        ]
       );
-    } catch (error) {
-      setError('Failed to send reset link. Please try again.');
+    } catch (error: any) {
+      const message = error?.message || 'Failed to send OTP. Please try again.';
+      setError(message);
     } finally {
       setIsLoading(false);
     }
@@ -92,7 +101,7 @@ export default function ForgotPassword() {
         >
           <View style={styles.content}>
             <Text style={styles.subtitle}>
-              Enter your email address and we'll send you a link to reset your password.
+              Enter your email address and we'll send you a 6-digit OTP code to reset your password.
             </Text>
 
             <View style={styles.form}>
@@ -120,14 +129,14 @@ export default function ForgotPassword() {
                 {isLoading ? (
                   <ActivityIndicator color="#ffffff" size="small" />
                 ) : (
-                  <Text style={styles.resetButtonText}>Send Reset Link</Text>
+                  <Text style={styles.resetButtonText}>Send OTP Code</Text>
                 )}
               </TouchableOpacity>
 
               {isSuccess && (
                 <View style={styles.successContainer}>
                   <Text style={styles.successMessage}>
-                    Reset link sent! Check your email for further instructions.
+                    OTP code sent! Check your email and enter the code on the next screen.
                   </Text>
                 </View>
               )}

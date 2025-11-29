@@ -1,23 +1,31 @@
-import { StyleSheet, Text, View, ScrollView, Pressable, RefreshControl, FlatList } from 'react-native';
+import { StyleSheet, Text, View, ScrollView, Pressable, RefreshControl, FlatList, TextInput, Alert, Image, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Link, useFocusEffect, router } from 'expo-router';
 import { useEvents } from '../../contexts/EventContext';
 import { useNotifications } from '../../contexts/NotificationContext';
-import EventCard from '../../components/EventCard';
+import { useAuth } from '../../contexts/AuthContext';
+import { EventCard } from '../../components/event';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useCallback, useState, useMemo, useEffect } from 'react';
+import { RsvpSelectModal } from '../../components/modals';
+import * as ImagePicker from 'expo-image-picker';
+import RNQRGenerator from 'rn-qr-generator';
+import Animated, { FadeInDown, FadeInUp, FadeIn, ZoomIn, SlideInRight, Layout, LinearTransition } from 'react-native-reanimated';
 
 export default function Home() {
-  const { 
-    events, 
-    userEvents, 
-    getRecentEvents, 
-    getUpcomingEvents, 
-    getNewEvents, 
-    refreshEvents, 
-    refreshUserEvents, 
+  const {
+    events,
+    userEvents,
+    getRecentEvents,
+    getUpcomingEvents,
+    getPastEvents,
+    getJoinedEvents,
+    getNewEvents,
+    refreshEvents,
+    refreshUserEvents,
     loadMoreEvents,
     loadMoreUserEvents,
+    joinEventByInviteLink,
     isNewEvent,
     hasMoreEvents,
     hasMoreUserEvents,
@@ -25,36 +33,26 @@ export default function Home() {
     loadingMore
   } = useEvents();
   const { unreadCount } = useNotifications();
+  const { user } = useAuth();
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastRefreshTime, setLastRefreshTime] = useState<Date>(new Date());
-  const userName = "Ethan"; // TODO: Replace with actual user data
+  const [inviteLink, setInviteLink] = useState('');
+  const [joiningEvent, setJoiningEvent] = useState(false);
+  const [showRsvpModal, setShowRsvpModal] = useState(false);
+  const [pendingInviteLink, setPendingInviteLink] = useState<string | null>(null);
+  const [scanningQR, setScanningQR] = useState(false);
+  const [joinMethod, setJoinMethod] = useState<'link' | 'qr'>('link');
 
   // Get recent and upcoming events with better sorting
   const recentEvents = useMemo(() => getRecentEvents(10), [getRecentEvents]);
   const upcomingEvents = useMemo(() => getUpcomingEvents(8), [getUpcomingEvents]);
-  
+  const pastEvents = useMemo(() => getPastEvents(8), [getPastEvents]);
+  const joinedEvents = useMemo(() => getJoinedEvents(10), [getJoinedEvents]);
+
   // Get newly created events using the context function
   const newEvents = useMemo(() => getNewEvents(5), [getNewEvents]);
 
-  // Debug: Log the events data to see what we're receiving
-  useEffect(() => {
-    console.log('🏠 Home Screen - Events Data:');
-    console.log('📊 Total events:', events.length);
-    console.log('👤 User events:', userEvents.length);
-    console.log('📅 Upcoming events:', upcomingEvents.length);
-    console.log('🆕 New events:', newEvents.length);
-    console.log('⏰ Last refresh:', formatLastRefresh(lastRefreshTime));
-    console.log('🔄 Loading states:', { contextLoading, loadingMore, refreshing });
-    
-    if (events.length > 0) {
-      console.log('📋 Sample event data:', JSON.stringify(events[0], null, 2));
-    }
-    
-    if (userEvents.length > 0) {
-      console.log('👤 Sample user event data:', JSON.stringify(userEvents[0], null, 2));
-    }
-  }, [events, userEvents, upcomingEvents, newEvents, lastRefreshTime, contextLoading, loadingMore, refreshing]);
 
   // Use userEvents from context instead of filtering
 
@@ -79,7 +77,6 @@ export default function Home() {
   useFocusEffect(
     useCallback(() => {
       if (!contextLoading && !loadingMore) {
-        console.log('🔄 Screen focused - refreshing events');
         refreshEvents();
         refreshUserEvents();
         setLastRefreshTime(new Date());
@@ -94,12 +91,9 @@ export default function Home() {
         // Only auto-refresh if we haven't refreshed in the last 2 minutes
         const timeSinceLastRefresh = Date.now() - lastRefreshTime.getTime();
         if (timeSinceLastRefresh > 120000) { // 2 minutes
-          console.log('⏰ Auto-refresh triggered (2+ minutes since last refresh)');
           refreshEvents();
           refreshUserEvents();
           setLastRefreshTime(new Date());
-        } else {
-          console.log('⏰ Auto-refresh skipped (too recent)');
         }
       }
     }, 120000); // Check every 2 minutes
@@ -109,7 +103,6 @@ export default function Home() {
 
   // Initial load only once on mount
   useEffect(() => {
-    console.log('🚀 Initial load - fetching events');
     refreshEvents();
     refreshUserEvents();
   }, []); // Empty dependency array - only run once
@@ -148,16 +141,197 @@ export default function Home() {
     return date.toLocaleDateString();
   }, []);
 
+  // Handle joining event via invite link
+  const handleJoinEvent = useCallback(async () => {
+    if (!inviteLink.trim()) {
+      Alert.alert('Invalid Link', 'Please enter a valid invite link.');
+      return;
+    }
+
+    setJoiningEvent(true);
+    setError(null);
+
+    try {
+      const joinedEvent = await joinEventByInviteLink(inviteLink.trim());
+      setInviteLink('');
+
+      console.log('📋 Joined event via paste link:', joinedEvent);
+      const eventTitle = joinedEvent?.title || 'the event';
+      const eventId = joinedEvent?.id || joinedEvent?._id;
+
+      Alert.alert(
+        'Success!',
+        `You've successfully joined "${eventTitle}"!`,
+        [
+          {
+            text: 'View Event',
+            onPress: () => router.push(`/(app)/event-detail?eventId=${eventId}`)
+          },
+          { text: 'OK' }
+        ]
+      );
+    } catch (err: any) {
+      console.error('Failed to join event:', err);
+      const message = String(err?.message || '').toLowerCase();
+      if (message.includes('rsvp status is required') || message.includes('rsvp')) {
+        // Prompt user to pick an RSVP status then retry
+        setPendingInviteLink(inviteLink.trim());
+        setShowRsvpModal(true);
+        // Don't show error alert, just open the RSVP modal
+      } else {
+        const errorMessage = err?.message || 'Failed to join event. Please check the invite link and try again.';
+        setError(errorMessage);
+        Alert.alert('Error', errorMessage);
+      }
+    } finally {
+      setJoiningEvent(false);
+    }
+  }, [inviteLink, joinEventByInviteLink]);
+
+  const handleConfirmRsvp = useCallback(async (status: 'yes' | 'no' | 'maybe') => {
+    if (!pendingInviteLink) return;
+    try {
+      setShowRsvpModal(false);
+      setJoiningEvent(true);
+      const joinedEvent = await joinEventByInviteLink(pendingInviteLink, status);
+      setInviteLink('');
+      setPendingInviteLink(null);
+
+      console.log('📋 Joined event with RSVP:', joinedEvent);
+      const eventTitle = joinedEvent?.title || 'the event';
+      const eventId = joinedEvent?.id || joinedEvent?._id;
+
+      Alert.alert(
+        'Success!',
+        `You've successfully joined "${eventTitle}"!`,
+        [
+          {
+            text: 'View Event',
+            onPress: () => router.push(`/(app)/event-detail?eventId=${eventId}`)
+          },
+          { text: 'OK' }
+        ]
+      );
+    } catch (err: any) {
+      const errorMessage = err?.message || 'Failed to join event. Please try again.';
+      setError(errorMessage);
+      Alert.alert('Error', errorMessage);
+    } finally {
+      setJoiningEvent(false);
+    }
+  }, [pendingInviteLink, joinEventByInviteLink]);
+
+  const handleScanQRCode = useCallback(async () => {
+    try {
+      setScanningQR(true);
+
+      // Request media library permissions
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission Required', 'Please grant permission to access your photo library.');
+        setScanningQR(false);
+        return;
+      }
+
+      // Pick an image
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: false,
+        quality: 1,
+      });
+
+      if (result.canceled) {
+        setScanningQR(false);
+        return;
+      }
+
+      // Get the image URI
+      const imageUri = result.assets[0].uri;
+
+      // Detect QR code from the image using rn-qr-generator
+      const response = await RNQRGenerator.detect({
+        uri: imageUri,
+      });
+
+      if (response && response.values && response.values.length > 0) {
+        const qrCodeData = response.values[0];
+        console.log('QR Code detected:', qrCodeData);
+
+        Alert.alert(
+          'QR Code Detected',
+          'Would you like to join this event?',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Join',
+              onPress: async () => {
+                // Join directly with the scanned QR code data
+                try {
+                  setJoiningEvent(true);
+                  const joinedEvent = await joinEventByInviteLink(qrCodeData.trim());
+                  setInviteLink('');
+
+                  console.log('📋 Joined event object:', joinedEvent);
+                  console.log('📋 Event title:', joinedEvent?.title);
+                  console.log('📋 Event id:', joinedEvent?.id);
+
+                  const eventTitle = joinedEvent?.title || 'the event';
+                  const eventId = joinedEvent?.id || joinedEvent?._id;
+
+                  Alert.alert(
+                    'Success!',
+                    `You've successfully joined "${eventTitle}"!`,
+                    [
+                      {
+                        text: 'View Event',
+                        onPress: () => router.push(`/(app)/event-detail?eventId=${eventId}`)
+                      },
+                      { text: 'OK' }
+                    ]
+                  );
+                } catch (err: any) {
+                  console.error('Failed to join event via QR:', err);
+                  const message = String(err?.message || '').toLowerCase();
+                  if (message.includes('rsvp status is required') || message.includes('rsvp')) {
+                    // Prompt user to pick an RSVP status then retry
+                    setPendingInviteLink(qrCodeData.trim());
+                    setShowRsvpModal(true);
+                  } else {
+                    const errorMessage = err?.message || 'Failed to join event. Please check the QR code and try again.';
+                    Alert.alert('Error', errorMessage);
+                  }
+                } finally {
+                  setJoiningEvent(false);
+                }
+              },
+            },
+          ]
+        );
+      } else {
+        Alert.alert('No QR Code Found', 'Please try again with a clearer image containing a QR code.');
+      }
+    } catch (error: any) {
+      console.error('Error scanning QR code:', error);
+      Alert.alert('Error', error?.message || 'Failed to scan QR code. Please try again.');
+    } finally {
+      setScanningQR(false);
+    }
+  }, [handleJoinEvent]);
+
   const renderEventCard = ({ item: event, index }: { item: any; index: number }) => (
-    <View style={styles.cardContainer}>
+    <Animated.View
+      entering={SlideInRight.delay(index * 100).duration(400).springify()}
+      style={styles.cardContainer}
+    >
       <EventCard event={event} size="large" />
-    </View>
+    </Animated.View>
   );
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScrollView 
-        style={styles.scrollView} 
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollViewContent}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -168,51 +342,143 @@ export default function Home() {
           />
         }
       >
-        <View style={styles.header}>
-          <View style={styles.headerTop}>
+        <Animated.View entering={FadeInDown.duration(600).springify()} style={styles.header}>
+          <Animated.View entering={FadeInUp.delay(100).duration(500)} style={styles.headerTop}>
             <Text style={styles.appTitle}>Planzaa</Text>
             <View style={styles.headerActions}>
-              <Pressable 
-                style={styles.notificationButton}
-                onPress={() => router.push('/(app)/notifications')}
-              >
-                <FontAwesome5 name="bell" size={20} color="#ffffff" />
-                {unreadCount > 0 && (
-                  <View style={styles.notificationBadge}>
-                    <Text style={styles.notificationText}>
-                      {unreadCount > 99 ? '99+' : unreadCount}
-                    </Text>
-                  </View>
-                )}
-              </Pressable>
+              <Animated.View entering={ZoomIn.delay(200).duration(500)}>
+                <Pressable
+                  style={styles.notificationButton}
+                  onPress={() => router.push('/(app)/notifications')}
+                >
+                  <FontAwesome5 name="bell" size={20} color="#ffffff" />
+                  {unreadCount > 0 && (
+                    <Animated.View entering={ZoomIn.duration(300)} style={styles.notificationBadge}>
+                      <Text style={styles.notificationText}>
+                        {unreadCount > 99 ? '99+' : unreadCount}
+                      </Text>
+                    </Animated.View>
+                  )}
+                </Pressable>
+              </Animated.View>
             </View>
-          </View>
-          <Text style={styles.greeting}>Hello, {userName}</Text>
-          <Text style={styles.lastUpdated}>
+          </Animated.View>
+
+          <Animated.Text entering={FadeInUp.delay(200).duration(500)} style={styles.greeting}>
+            Hello, {user?.name || 'there'}
+          </Animated.Text>
+          <Animated.Text entering={FadeInUp.delay(300).duration(500)} style={styles.lastUpdated}>
             Last updated: {formatLastRefresh(lastRefreshTime)}
-          </Text>
-        </View>
+          </Animated.Text>
+        </Animated.View>
 
         <View style={styles.content}>
+          {/* Join Event Section with Toggle */}
+          <Animated.View entering={FadeInDown.delay(400).duration(600).springify()} style={styles.inviteSection}>
+            <View style={styles.inviteHeader}>
+              <Text style={styles.inviteTitle}>Join Event</Text>
+            </View>
+
+            {/* Toggle Buttons */}
+            <View style={styles.toggleContainer}>
+              <Pressable
+                style={[styles.toggleButton, joinMethod === 'link' && styles.toggleButtonActive]}
+                onPress={() => setJoinMethod('link')}
+              >
+                <FontAwesome5
+                  name="link"
+                  size={16}
+                  color={joinMethod === 'link' ? '#ffffff' : '#71717a'}
+                />
+                <Text style={[styles.toggleButtonText, joinMethod === 'link' && styles.toggleButtonTextActive]}>
+                  Paste Link
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={[styles.toggleButton, joinMethod === 'qr' && styles.toggleButtonActive]}
+                onPress={() => setJoinMethod('qr')}
+              >
+                <FontAwesome5
+                  name="qrcode"
+                  size={16}
+                  color={joinMethod === 'qr' ? '#ffffff' : '#71717a'}
+                />
+                <Text style={[styles.toggleButtonText, joinMethod === 'qr' && styles.toggleButtonTextActive]}>
+                  Scan QR Code
+                </Text>
+              </Pressable>
+            </View>
+
+            {/* Content based on selected method */}
+            {joinMethod === 'link' ? (
+              <View style={styles.methodContent}>
+                <View style={styles.inviteInputContainer}>
+                  <TextInput
+                    style={styles.inviteInput}
+                    placeholder="Paste invite link here..."
+                    placeholderTextColor="#71717a"
+                    value={inviteLink}
+                    onChangeText={setInviteLink}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="url"
+                    returnKeyType="join"
+                    onSubmitEditing={handleJoinEvent}
+                    editable={!joiningEvent}
+                  />
+                  <Pressable
+                    style={[styles.joinButton, joiningEvent && styles.joinButtonDisabled]}
+                    onPress={handleJoinEvent}
+                    disabled={joiningEvent || !inviteLink.trim()}
+                  >
+                    {joiningEvent ? (
+                      <ActivityIndicator size="small" color="#ffffff" />
+                    ) : (
+                      <FontAwesome5 name="arrow-right" size={16} color="#ffffff" />
+                    )}
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              <View style={styles.methodContent}>
+                <Pressable
+                  style={[styles.qrScanButton, scanningQR && styles.joinButtonDisabled]}
+                  onPress={handleScanQRCode}
+                  disabled={scanningQR}
+                >
+                  {scanningQR ? (
+                    <ActivityIndicator color="#ffffff" />
+                  ) : (
+                    <FontAwesome5 name="images" size={20} color="#ffffff" />
+                  )}
+                  <Text style={styles.qrScanButtonText}>
+                    {scanningQR ? 'Scanning...' : 'Choose QR Code from Gallery'}
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+          </Animated.View>
+
           {error && (
-            <View style={styles.errorState}>
+            <Animated.View entering={FadeIn.duration(400)} style={styles.errorState}>
               <FontAwesome5 name="exclamation-triangle" size={32} color="#ef4444" />
               <Text style={styles.errorText}>{error}</Text>
               <Pressable style={styles.retryButton} onPress={onRefresh}>
                 <Text style={styles.retryButtonText}>Retry</Text>
               </Pressable>
-            </View>
+            </Animated.View>
           )}
-          
+
           {contextLoading && !refreshing && (
-            <View style={styles.loadingState}>
+            <Animated.View entering={FadeIn.duration(400)} style={styles.loadingState}>
               <FontAwesome5 name="spinner" size={32} color="#3b82f6" />
               <Text style={styles.loadingText}>Loading events...</Text>
-            </View>
+            </Animated.View>
           )}
-          
+
           {!contextLoading && !error && events.length === 0 && userEvents.length === 0 ? (
-            <View style={styles.emptyState}>
+            <Animated.View entering={FadeInDown.duration(600).springify()} style={styles.emptyState}>
               <FontAwesome5 name="calendar-plus" size={48} color="#71717a" />
               <Text style={styles.emptyStateTitle}>No Events Yet</Text>
               <Text style={styles.emptyStateText}>Create your first event to get started!</Text>
@@ -221,12 +487,12 @@ export default function Home() {
                   <Text style={styles.createButtonText}>Create Event</Text>
                 </Pressable>
               </Link>
-            </View>
+            </Animated.View>
           ) : !contextLoading && !error ? (
             <>
               {/* My Events Section - Stacked Cards */}
               {userEvents.length > 0 && (
-                <View style={styles.section}>
+                <Animated.View entering={FadeInDown.delay(500).duration(600).springify()} style={styles.section}>
                   <View style={styles.sectionHeader}>
                     <View style={styles.sectionInfo}>
                       <Text style={styles.sectionTitle}>🎯 My Events</Text>
@@ -243,7 +509,7 @@ export default function Home() {
                   <FlatList
                     data={userEvents}
                     renderItem={renderEventCard}
-                    keyExtractor={(item) => item.id}
+                    keyExtractor={(item, idx) => (item?.id || item?._id || String(idx))}
                     horizontal
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.horizontalScrollContainer}
@@ -265,11 +531,36 @@ export default function Home() {
                       ) : null
                     }
                   />
-                </View>
+                </Animated.View>
+              )}
+
+              {/* Joined Events Section - Stacked Cards */}
+              {joinedEvents.length > 0 && (
+                <Animated.View entering={FadeInDown.delay(600).duration(600).springify()} style={styles.section}>
+                  <View style={styles.sectionHeader}>
+                    <View style={styles.sectionInfo}>
+                      <Text style={styles.sectionTitle}>🎟️ Joined Events</Text>
+                      <Text style={styles.eventCount}>
+                        {joinedEvents.length} event{joinedEvents.length !== 1 ? 's' : ''} you're attending
+                      </Text>
+                    </View>
+                  </View>
+                  <FlatList
+                    data={joinedEvents}
+                    renderItem={renderEventCard}
+                    keyExtractor={(item, idx) => (item?.id || item?._id || String(idx))}
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.horizontalScrollContainer}
+                    snapToInterval={320}
+                    decelerationRate="fast"
+                    snapToAlignment="start"
+                  />
+                </Animated.View>
               )}
 
               {/* Upcoming Events Section - Stacked Cards */}
-              <View style={styles.section}>
+              <Animated.View entering={FadeInDown.delay(700).duration(600).springify()} style={styles.section}>
                 <View style={styles.sectionHeader}>
                   <View style={styles.sectionInfo}>
                     <Text style={styles.sectionTitle}>Upcoming Events</Text>
@@ -288,7 +579,7 @@ export default function Home() {
                   <FlatList
                     data={upcomingEvents}
                     renderItem={renderEventCard}
-                    keyExtractor={(item) => item.id}
+                    keyExtractor={(item, idx) => (item?.id || item?._id || String(idx))}
                     horizontal
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.horizontalScrollContainer}
@@ -317,11 +608,36 @@ export default function Home() {
                     <Text style={styles.noUpcomingSubtext}>Create an event to get started!</Text>
                   </View>
                 )}
-              </View>
+              </Animated.View>
+
+              {/* Past Events Section - Stacked Cards */}
+              {pastEvents.length > 0 && (
+                <Animated.View entering={FadeInDown.delay(800).duration(600).springify()} style={styles.section}>
+                  <View style={styles.sectionHeader}>
+                    <View style={styles.sectionInfo}>
+                      <Text style={styles.sectionTitle}>📅 Past Events</Text>
+                      <Text style={styles.eventCount}>
+                        {pastEvents.length} event{pastEvents.length !== 1 ? 's' : ''} you attended
+                      </Text>
+                    </View>
+                  </View>
+                  <FlatList
+                    data={pastEvents}
+                    renderItem={renderEventCard}
+                    keyExtractor={(item, idx) => (item?.id || item?._id || String(idx))}
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.horizontalScrollContainer}
+                    snapToInterval={320}
+                    decelerationRate="fast"
+                    snapToAlignment="start"
+                  />
+                </Animated.View>
+              )}
 
               {/* All Events Section */}
               {events.length > 8 && (
-                <View style={styles.section}>
+                <Animated.View entering={FadeInDown.delay(900).duration(600).springify()} style={styles.section}>
                   <View style={styles.sectionHeader}>
                     <View style={styles.sectionInfo}>
                       <Text style={styles.sectionTitle}>All Events</Text>
@@ -334,19 +650,26 @@ export default function Home() {
                       </Pressable>
                     </Link>
                   </View>
-                </View>
+                </Animated.View>
               )}
             </>
           ) : null}
         </View>
       </ScrollView>
-      
+
       {/* Floating Action Button for Quick Event Creation */}
-      <Link href="/(tabs)/create" asChild>
-        <Pressable style={styles.fab}>
-          <FontAwesome5 name="plus" size={20} color="#ffffff" />
-        </Pressable>
-      </Link>
+      <Animated.View entering={ZoomIn.delay(1000).duration(500).springify()}>
+        <Link href="/(tabs)/create" asChild>
+          <Pressable style={styles.fab}>
+            <FontAwesome5 name="plus" size={20} color="#ffffff" />
+          </Pressable>
+        </Link>
+      </Animated.View>
+      <RsvpSelectModal
+        visible={showRsvpModal}
+        onClose={() => setShowRsvpModal(false)}
+        onConfirm={handleConfirmRsvp}
+      />
     </SafeAreaView>
   );
 }
@@ -358,6 +681,9 @@ const styles = StyleSheet.create({
   },
   scrollView: {
     flex: 1,
+  },
+  scrollViewContent: {
+    paddingBottom: 120,
   },
   header: {
     paddingHorizontal: 20,
@@ -593,5 +919,96 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#3b82f6',
     fontWeight: '500',
+  },
+  inviteSection: {
+    backgroundColor: '#27272a',
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: '#3f3f46',
+  },
+  inviteHeader: {
+    marginBottom: 16,
+  },
+  inviteTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  toggleContainer: {
+    flexDirection: 'row',
+    backgroundColor: '#18181b',
+    borderRadius: 12,
+    padding: 4,
+    marginBottom: 16,
+    gap: 4,
+  },
+  toggleButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    backgroundColor: 'transparent',
+  },
+  toggleButtonActive: {
+    backgroundColor: '#3b82f6',
+  },
+  toggleButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#71717a',
+  },
+  toggleButtonTextActive: {
+    color: '#ffffff',
+  },
+  methodContent: {
+    marginTop: 4,
+  },
+  inviteInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  inviteInput: {
+    flex: 1,
+    backgroundColor: '#18181b',
+    borderRadius: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    fontSize: 15,
+    color: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#3f3f46',
+  },
+  joinButton: {
+    backgroundColor: '#3b82f6',
+    width: 48,
+    height: 48,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  joinButtonDisabled: {
+    opacity: 0.5,
+  },
+  qrScanButton: {
+    backgroundColor: '#3b82f6',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 24,
+    borderRadius: 10,
+  },
+  qrScanButtonText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '600',
   },
 }); 
